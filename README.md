@@ -1,15 +1,25 @@
-libjpeg-turbo with optimized Arm color conversion
-==========================================================
+libjpeg-turbo with optimized Arm color conversion and resampling
+================================================================
 
-This fork optimizes two input conversions used during JPEG compression on
-little-endian AArch64. Both use native NEON intrinsics and ignore the fourth
-byte. The fork also accelerates four-byte RGB output during decoding.
-The public API is unchanged.
+This branch accelerates RGB and BGR conversion and chroma resampling
+on little-endian AArch64. The public API is unchanged.
+
+On an Apple M3 Pro, 28 of the 54 NEON routines were faster than upstream
+by at least 1% in both runs at a row width of 1,920 pixels. The largest
+gains came from vertical fancy upsampling (2.56–2.59×), RGB/BGR to YCbCr
+(2.41–2.42×), and horizontal fancy upsampling (1.88×). The standalone
+YCbCr to RGBX converter reached 1.15× at this width.
+
+See [all 54 measurements and the test method](ARM-BENCHMARKS.md).
+The RGBX measurements below cover earlier commits, before the additional
+layouts and resampling changes.
+
+## RGBX compression
 
 * [RGBX/RGBA to grayscale](simd/arm/jcgray-neon.c) splits each fixed-point
   coefficient into high and low bytes and uses two unsigned dot products to
   compute luminance. This path requires a compiler target that defines
-  `__ARM_FEATURE_DOTPROD`. Other targets keep the original implementation.
+  `__ARM_FEATURE_DOTPROD`. Other little-endian AArch64 NEON targets use the shared 16-bit luma calculation.
 * [RGBX/RGBA to YCbCr](simd/arm/jccolor-neon.c) computes R − G and B − G once
   and reuses them for all three output planes. This keeps the arithmetic in
   16-bit lanes and works with baseline AArch64 NEON.
