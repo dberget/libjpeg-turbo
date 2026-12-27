@@ -1,9 +1,10 @@
-libjpeg-turbo with faster RGBX and RGBA compression on Arm
+libjpeg-turbo with optimized Arm color conversion
 ==========================================================
 
 This fork optimizes two input conversions used during JPEG compression on
 little-endian AArch64. Both use native NEON intrinsics and ignore the fourth
-byte. The public API, other pixel layouts, and decompression are unchanged.
+byte. The fork also accelerates four-byte RGB output during decoding.
+The public API is unchanged.
 
 * [RGBX/RGBA to grayscale](simd/arm/jcgray-neon.c) splits each fixed-point
   coefficient into high and low bytes and uses two unsigned dot products to
@@ -56,6 +57,43 @@ content, compiler and CPU.
 Both converters matched upstream for all 16,777,216 RGB triples with two
 different fourth-byte values. Every benchmark JPEG matched byte for byte.
 The combined fork passed all 212 tests in this build configuration.
+
+
+### YCbCr to RGBX decoding
+
+The [decoder change](https://github.com/dberget/libjpeg-turbo/commit/6f0f0420)
+uses Ouro's two-table packing strategy. One register holds red and blue.
+The other holds opaque alpha and green. Two NEON table lookups emit eight
+pixels. Changing the lookup indices also covers BGRX, XBGR, XRGB and the
+corresponding alpha formats. This path requires little-endian AArch64 NEON
+and works without the dot-product extension.
+
+The converter alone was about 16% faster on large rows. The effect on
+complete decoding was much smaller and some cases were slower. These are
+RGBX measurements on the same M3 Pro against upstream a09e1684. Row sizes
+count Y, Cb and Cr together. The first table compares best cycle counts.
+The second shows changes in median paired throughput, including decoder
+setup and destruction, with default fancy upsampling and in-memory I/O.
+Merged upsampling bypasses this converter.
+
+| RGBX conversion input | Upstream loaded first | Fork loaded first |
+|---|---:|---:|
+| ~32 B | 1.279× | 1.259× |
+| 16–300 B | 1.269× | 1.147× |
+| 1 KB | 1.207× | 1.164× |
+| 4 KB | 1.163× | 1.159× |
+| 100 KB | 1.159× | 1.158× |
+| 10 MB | 1.163× | 1.162× |
+
+
+| Full RGBX decode | Sampling | First Q75 / Q95 | Reverse Q75 / Q95 |
+|---|---|---:|---:|
+| testorig 227×149 | 4:2:0 | +0.47% / +0.84% | +1.01% / +0.63% |
+| testorig 227×149 | 4:4:4 | +0.76% / +1.00% | +0.52% / -0.65% |
+| Tiled testorig 1080p | 4:2:0 | +1.60% / +0.84% | +1.16% / +1.00% |
+| Tiled testorig 1080p | 4:4:4 | +0.05% / +0.16% | +0.06% / +0.20% |
+| Synthetic 1080p | 4:2:0 | +0.62% / +0.54% | +0.53% / +0.49% |
+| Synthetic 1080p | 4:4:4 | +0.60% / -0.14% | +0.21% / +0.61% |
 
 
 Background
