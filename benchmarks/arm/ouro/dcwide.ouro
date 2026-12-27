@@ -1,0 +1,7 @@
+(array x i16 n) (room out bytes n)
+(for b (/ n 64)
+ (let p (* 64 b))
+ (let a (|x16 (atx16 x (+ p 8)) (atx16 x (+ p 16)) (atx16 x (+ p 24))))
+ (let c (|x16 (atx16 x (+ p 32)) (atx16 x (+ p 40)) (atx16 x (+ p 48)) (atx16 x (+ p 56))))
+ (let h (|x16 a c) y (atx16 x p))
+ (put out b (= 0 (| (low h) (high h) (high y) (>>> (low y) 16)))))

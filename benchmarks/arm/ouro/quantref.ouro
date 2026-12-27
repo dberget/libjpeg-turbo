@@ -1,0 +1,6 @@
+; Table layout per block is reciprocal, correction, unused, shift.
+(array x i16 n) (array d u16 any) (room out i16 n dirty)
+(for i (* 64 (/ n 64))
+ (let j (& i 63) v (at x i) a (& 65535 (+ (abs v) (at d (+ 64 j)))))
+ (let q (>> (* a (at d j)) (+ 16 (& (at d (+ 192 j)) 15))))
+ (put out i (if (< v 0) (- 0 q) q)))

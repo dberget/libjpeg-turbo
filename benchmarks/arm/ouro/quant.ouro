@@ -1,0 +1,9 @@
+(array x i16 n) (array d u16 any) (room out i16 n dirty)
+(for b (/ n 64)
+ (times k 8
+  (let i (+ (* b 64) (* {k} 8)) j (* {k} 8))
+  (let v (atx16 x i) r (atx16 d j))
+  (let a (+x8 (chip abs.8h v) (atx16 d (+ j 64))))
+  (let h (oddx8 (chip umull.4s a r) (chip umull2.4s a r)))
+  (let q (>>x8 h (atx16 d (+ j 192))))
+  (putx16 out i (pickx16 (<sx8 v 0) (-x8 0 q) q))))

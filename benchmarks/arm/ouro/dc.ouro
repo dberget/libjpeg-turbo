@@ -1,0 +1,6 @@
+; Output one byte for each block having no AC coefficients.
+(array x i16 n) (room out bytes n)
+(for b (/ n 64)
+ (let p (* 64 b) anyv 0)
+ (for i 1 64 (set anyv (| anyv (at x (+ p i)))))
+ (put out b (= anyv 0)))

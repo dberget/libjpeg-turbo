@@ -1,0 +1,2 @@
+(array x bytes n) (room out i16 n)
+(for i (* 16 (/ n 16)) (put out i (- (at x i) 128)))

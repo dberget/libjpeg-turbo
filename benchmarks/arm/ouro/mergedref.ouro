@@ -1,0 +1,9 @@
+(array x bytes n) (room out bytes 2n)
+(for k (/ n 32) (let p (* k 32))
+ (for j 16
+  (let i (+ (* 16 k) j) u (/ j 2))
+  (let v (at x (+ p j)) b (- (at x (+ p 16 u)) 128) r (- (at x (+ p 24 u)) 128))
+  (let red (clamp (+ v (>> (+ (* 91881 r) 32768) 16)) 0 255))
+  (let green (clamp (+ v (>> (+ (* -22554 b) (* -46802 r) 32768) 16)) 0 255))
+  (let blue (clamp (+ v (>> (+ (* 116130 b) 32768) 16)) 0 255))
+  (put out (* 4 i) red) (put out (+ (* 4 i) 1) green) (put out (+ (* 4 i) 2) blue) (put out (+ (* 4 i) 3) 255)))

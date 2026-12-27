@@ -1,0 +1,5 @@
+(array x bytes n) (room out i16 n)
+(for b (/ n 16)
+ (let p (* 16 b) v (^x16 (atx16 x p) (allx16 128)) sign (>>sx16 v 7))
+ (putx16 out p (chip zip1.16b v sign))
+ (putx16 out (+ p 8) (chip zip2.16b v sign)))

@@ -1,0 +1,58 @@
+; YCbCr planes to packed RGBX. X = 255. No padding reads or writes.
+; Adapt the 16-bit identities of ../ycc-rgb/ways/by-name.ouro.
+; For centered b and r, use rounded 91880*r and 116130*b over 65536.
+; Green before saturation is (64*y + 84*r + 32 +
+;   floor(-20048*(36*b + 212*r)/32768)) >> 6.
+; Narrow red with blue and green with 255. Each TBL2 packs four pixels.
+; For short rows take the first and last 4 or 8 pixels, overlapping as needed.
+(array y bytes n) (array cb bytes any) (array cr bytes any) (room rgbx bytes 4n dirty)
+(fn scalar (i)
+  (let v (at y i) b (- (at cb i) 128) r (- (at cr i) 128))
+  (put rgbx (* 4 i) (clamp (+ v (>> (+ (* 91881 r) 32768) 16)) 0 255))
+  (put rgbx (+ (* 4 i) 1) (clamp (+ v (>> (+ (* -22554 b) (* -46802 r) 32768) 16)) 0 255))
+  (put rgbx (+ (* 4 i) 2) (clamp (+ v (>> (+ (* 116130 b) 32768) 16)) 0 255))
+  (put rgbx (+ (* 4 i) 3) 255))
+(table map0 bytes = 0 16 8 24 1 17 9 24 2 18 10 24 3 19 11 24)
+(table map1 bytes = 4 20 12 24 5 21 13 24 6 22 14 24 7 23 15 24)
+(fn store4 (to a b c d)
+  (putx16 rgbx 0 a)
+  (putx16 rgbx (- (* 4 n) 16) c))
+(fn store8 (to a b c d)
+  (putx16 rgbx 0 a) (putx16 rgbx 16 b)
+  (putx16 rgbx (- (* 4 n) 32) c) (putx16 rgbx (- (* 4 n) 16) d))
+(fn store16 (to a b c d)
+  (putx16 rgbx to a) (putx16 rgbx (+ to 16) b)
+  (putx16 rgbx (+ to 32) c) (putx16 rgbx (+ to 48) d))
+(times k (4 8 16)
+ (fn emit{k} (p v b r)
+  (let r0 (chip uaddw.8h (chip sqrdmulh.8h (chip umlal.8h (allx8 -512) r (allx16 4)) (allx8 11485)) v))
+  (let b0 (chip uaddw.8h (chip sqrdmulh.8h (chip umlal.8h (allx8 -384) b (allx16 3)) (allx8 19355)) v))
+  (let t0 (chip umlal.8h (chip umlal.8h (allx8 -31744) b (allx16 36)) r (allx16 212)))
+  (let g0 (+x8 (chip umlal.8h (chip umlal.8h (allx8 -10720) v (allx16 64)) r (allx16 84)) (chip sqdmulh.8h t0 (allx8 -20048))))
+  (let r1 (chip uaddw2.8h (chip sqrdmulh.8h (chip umlal2.8h (allx8 -512) r (allx16 4)) (allx8 11485)) v))
+  (let b1 (chip uaddw2.8h (chip sqrdmulh.8h (chip umlal2.8h (allx8 -384) b (allx16 3)) (allx8 19355)) v))
+  (let t1 (chip umlal2.8h (chip umlal2.8h (allx8 -31744) b (allx16 36)) r (allx16 212)))
+  (let g1 (+x8 (chip umlal2.8h (chip umlal2.8h (allx8 -10720) v (allx16 64)) r (allx16 84)) (chip sqdmulh.8h t1 (allx8 -20048))))
+  (let rb0 (chip sqxtun.16b r0 b0) gx0 (chip sqshrun.16b g0 (allx8 16320) 6))
+  (let o0 (chip tbl2.16b rb0 gx0 (atx16 map0 0)))
+  (let o1 (chip tbl2.16b rb0 gx0 (atx16 map1 0)))
+  (let rb1 (chip sqxtun.16b r1 b1) gx1 (chip sqshrun.16b g1 (allx8 16320) 6))
+  (let o2 (chip tbl2.16b rb1 gx1 (atx16 map0 0)))
+  (let o3 (chip tbl2.16b rb1 gx1 (atx16 map1 0)))
+  (store{k} (* 4 p) o0 o1 o2 o3)))
+
+(fn block (i) (emit16 i (atx16 y i) (atx16 cb i) (atx16 cr i)))
+(if (< n 16)
+  (if (>= n 8)
+    (do
+      (times c (y cb cr) (let {c}8 (pair128 (at64 {c} 0) (at64 {c} (- n 8)))))
+      (emit8 0 y8 cb8 cr8))
+    (if (>= n 4)
+      (do
+        (times c (y cb cr) (let {c}4 (pair128 (at32 {c} 0) (at32 {c} (- n 4)))))
+        (emit4 0 y4 cb4 cr4))
+      (for i n (scalar i))))
+  (do
+    (let last (- n 16))
+    (for i 0 last by 16 (block i))
+    (block last)))
