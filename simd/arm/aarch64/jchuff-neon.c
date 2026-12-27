@@ -309,6 +309,30 @@ jsimd_huff_encode_one_block_neon(void *state, JOCTET *buffer, JCOEFPTR block,
     vst1q_u16(block_diff + 6 * DCTSIZE, row6_diff);
     vst1q_u16(block_diff + 7 * DCTSIZE, row7_diff);
 
+#if BIT_BUF_SIZE == 64
+    /* Fork: pair the initial run of adjacent nonzero AC coefficients.
+     * Each needs at most 16 Huffman bits and 10 magnitude bits in an
+     * 8-bit JPEG.  The pair can cross at most one buffer boundary.
+     */
+    while ((bitmap >> 62) == 3) {
+      const c_derived_tbl *ac = (const c_derived_tbl *)actbl;
+      unsigned int n0 = block_nbits[i], n1 = block_nbits[i + 1];
+      int b0 = ac->ehufsi[n0] + n0, b1 = ac->ehufsi[n1] + n1;
+      size_t x0 = ((size_t)ac->ehufco[n0] << n0) | block_diff[i];
+      size_t x1 = ((size_t)ac->ehufco[n1] << n1) | block_diff[i + 1];
+      size_t code = (x0 << b1) | x1;
+      int len = b0 + b1;
+      int flush_second = free_bits >= b0 && free_bits < len;
+
+      PUT_BITS(code, len)
+      /* Reproduce the unused high bits left by two separate PUTs. */
+      if (flush_second)
+        put_buffer = x1;
+      bitmap <<= 2;
+      i += 2;
+    }
+#endif
+
     while (bitmap != 0) {
       r = BUILTIN_CLZLL(bitmap);
       i += r;

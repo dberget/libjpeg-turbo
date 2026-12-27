@@ -95,6 +95,33 @@ jsimd_h2v1_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
   const uint8x16_t order = MERGED_ORDER;
 #endif
   int cols_remaining = output_width;
+#if defined(MERGED_EXPAND) && !defined(RGB_ALPHA)
+  /* Fork: a single de-interleaving load serves two groups of 16. */
+  for (; cols_remaining >= 32; cols_remaining -= 32) {
+    uint8x16x2_t y = vld2q_u8(inptr0);
+    uint8x16_t cb = vld1q_u8(inptr1), cr = vld1q_u8(inptr2);
+    uint8x16x3_t lo = merged_triples(vget_low_u8(y.val[0]),
+                                    vget_low_u8(y.val[1]),
+                                    vget_low_u8(cb), vget_low_u8(cr));
+    uint8x16x3_t hi = merged_triples(vget_high_u8(y.val[0]),
+                                    vget_high_u8(y.val[1]),
+                                    vget_high_u8(cb), vget_high_u8(cr));
+    uint8x16x3_t pixels;
+
+    pixels.val[RGB_RED] = lo.val[0];
+    pixels.val[RGB_GREEN] = lo.val[1];
+    pixels.val[RGB_BLUE] = lo.val[2];
+    vst3q_u8(outptr, pixels);
+    pixels.val[RGB_RED] = hi.val[0];
+    pixels.val[RGB_GREEN] = hi.val[1];
+    pixels.val[RGB_BLUE] = hi.val[2];
+    vst3q_u8(outptr + 48, pixels);
+    inptr0 += 32;
+    inptr1 += 16;
+    inptr2 += 16;
+    outptr += 96;
+  }
+#endif
   for (; cols_remaining >= 16; cols_remaining -= 16) {
 #ifdef MERGED_PACKED
     uint8x16_t y = vld1q_u8(inptr0);

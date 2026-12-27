@@ -23,6 +23,15 @@
 #include "jsimdconst.h"
 
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE) && \
+    BITS_IN_JSAMPLE == 8 && defined(DCT_IFAST_SUPPORTED) && !defined(WITH_PROFILE)
+#define USE_NEON_SAMPLE_IFAST
+EXTERN(void) jsimd_convsamp_neon(JSAMPARRAY rows, JDIMENSION col, DCTELEM *data);
+EXTERN(void) jsimd_fdct_ifast_neon(DCTELEM *data);
+EXTERN(void) jsimd_convsamp_ifast_neon(JSAMPARRAY rows, JDIMENSION col,
+                                       DCTELEM *data);
+#endif
+
 /* Sample Conversion */
 EXTERN(unsigned int) jsimd_set_convsamp(j_compress_ptr cinfo,
                                         convsamp_method_ptr *method);

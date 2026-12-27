@@ -90,12 +90,14 @@ jsimd_h2v1_downsample_neon(JDIMENSION image_width, int max_v_samp_factor,
     /* Downsample all but the last DCT block of components. */
     i = 0;
 #if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
-    /* Fork: narrow two blocks together and leave the edge block below. */
-    for (; i + 2 < width_in_blocks; i += 2) {
-      uint16x8_t lo = vpadalq_u8(bias, vld1q_u8(inptr + i * 16));
-      uint16x8_t hi = vpadalq_u8(bias, vld1q_u8(inptr + i * 16 + 16));
+    /* Fork: even outputs round down and odd outputs round up. */
+    for (; i + 4 < width_in_blocks; i += 4) {
+      uint8x16x4_t x = vld4q_u8(inptr + i * 16);
+      uint8x16_t even = vhaddq_u8(x.val[0], x.val[1]);
+      uint8x16_t odd = vrhaddq_u8(x.val[2], x.val[3]);
 
-      vst1q_u8(outptr + i * 8, vshrn_high_n_u16(vshrn_n_u16(lo, 1), hi, 1));
+      vst1q_u8(outptr + i * 8, vzip1q_u8(even, odd));
+      vst1q_u8(outptr + i * 8 + 16, vzip2q_u8(even, odd));
     }
 #endif
     for (; i < width_in_blocks - 1; i++) {

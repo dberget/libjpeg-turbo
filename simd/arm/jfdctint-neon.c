@@ -70,10 +70,14 @@
 #define F_3_072  25172
 
 
+/* Fork: distribute z5 = F_1_175 * (z3 + z4) into the two rotations.
+ * Keep the two distinct integer coefficients (-6436 and 6437) after
+ * combining the rounded constants.  No rounding moves across a sum.
+ */
 ALIGN(16) static const int16_t jsimd_fdct_islow_neon_consts[] = {
-  F_0_298, -F_0_390,  F_0_541,  F_0_765,
+  F_1_175 - F_1_961, F_1_175 - F_0_390, F_0_541, F_0_765,
  -F_0_899,  F_1_175,  F_1_501, -F_1_847,
- -F_1_961,  F_2_053, -F_2_562,  F_3_072
+  F_0_298,  F_2_053, -F_2_562,  F_3_072
 };
 
 HIDDEN void
@@ -156,67 +160,39 @@ jsimd_fdct_islow_neon(DCTELEM *data)
   int16x8_t z2 = vaddq_s16(tmp5, tmp6);
   int16x8_t z3 = vaddq_s16(tmp4, tmp6);
   int16x8_t z4 = vaddq_s16(tmp5, tmp7);
-  /* sqrt(2) * c3 */
-  int32x4_t z5_l = vmull_lane_s16(vget_low_s16(z3), consts.val[1], 1);
-  int32x4_t z5_h = vmull_lane_s16(vget_high_s16(z3), consts.val[1], 1);
-  z5_l = vmlal_lane_s16(z5_l, vget_low_s16(z4), consts.val[1], 1);
-  z5_h = vmlal_lane_s16(z5_h, vget_high_s16(z4), consts.val[1], 1);
-
-  /* sqrt(2) * (-c1 + c3 + c5 - c7) */
-  int32x4_t tmp4_l = vmull_lane_s16(vget_low_s16(tmp4), consts.val[0], 0);
-  int32x4_t tmp4_h = vmull_lane_s16(vget_high_s16(tmp4), consts.val[0], 0);
-  /* sqrt(2) * ( c1 + c3 - c5 + c7) */
-  int32x4_t tmp5_l = vmull_lane_s16(vget_low_s16(tmp5), consts.val[2], 1);
-  int32x4_t tmp5_h = vmull_lane_s16(vget_high_s16(tmp5), consts.val[2], 1);
-  /* sqrt(2) * ( c1 + c3 + c5 - c7) */
-  int32x4_t tmp6_l = vmull_lane_s16(vget_low_s16(tmp6), consts.val[2], 3);
-  int32x4_t tmp6_h = vmull_lane_s16(vget_high_s16(tmp6), consts.val[2], 3);
-  /* sqrt(2) * ( c1 + c3 - c5 - c7) */
-  int32x4_t tmp7_l = vmull_lane_s16(vget_low_s16(tmp7), consts.val[1], 2);
-  int32x4_t tmp7_h = vmull_lane_s16(vget_high_s16(tmp7), consts.val[1], 2);
-
-  /* sqrt(2) * (c7 - c3) */
   z1_l = vmull_lane_s16(vget_low_s16(z1), consts.val[1], 0);
   z1_h = vmull_lane_s16(vget_high_s16(z1), consts.val[1], 0);
-  /* sqrt(2) * (-c1 - c3) */
   int32x4_t z2_l = vmull_lane_s16(vget_low_s16(z2), consts.val[2], 2);
   int32x4_t z2_h = vmull_lane_s16(vget_high_s16(z2), consts.val[2], 2);
-  /* sqrt(2) * (-c3 - c5) */
-  int32x4_t z3_l = vmull_lane_s16(vget_low_s16(z3), consts.val[2], 0);
-  int32x4_t z3_h = vmull_lane_s16(vget_high_s16(z3), consts.val[2], 0);
-  /* sqrt(2) * (c5 - c3) */
+  int32x4_t z3_l = vmull_lane_s16(vget_low_s16(z3), consts.val[0], 0);
+  z3_l = vmlal_lane_s16(z3_l, vget_low_s16(z4), consts.val[1], 1);
+  int32x4_t z3_h = vmull_lane_s16(vget_high_s16(z3), consts.val[0], 0);
+  z3_h = vmlal_lane_s16(z3_h, vget_high_s16(z4), consts.val[1], 1);
   int32x4_t z4_l = vmull_lane_s16(vget_low_s16(z4), consts.val[0], 1);
+  z4_l = vmlal_lane_s16(z4_l, vget_low_s16(z3), consts.val[1], 1);
   int32x4_t z4_h = vmull_lane_s16(vget_high_s16(z4), consts.val[0], 1);
-
-  z3_l = vaddq_s32(z3_l, z5_l);
-  z3_h = vaddq_s32(z3_h, z5_h);
-  z4_l = vaddq_s32(z4_l, z5_l);
-  z4_h = vaddq_s32(z4_h, z5_h);
-
-  tmp4_l = vaddq_s32(tmp4_l, z1_l);
-  tmp4_h = vaddq_s32(tmp4_h, z1_h);
+  z4_h = vmlal_lane_s16(z4_h, vget_high_s16(z3), consts.val[1], 1);
+  int32x4_t tmp4_l = vmlal_lane_s16(z1_l, vget_low_s16(tmp4), consts.val[2], 0);
   tmp4_l = vaddq_s32(tmp4_l, z3_l);
+  int32x4_t tmp4_h = vmlal_lane_s16(z1_h, vget_high_s16(tmp4), consts.val[2], 0);
   tmp4_h = vaddq_s32(tmp4_h, z3_h);
   col7 = vcombine_s16(vrshrn_n_s32(tmp4_l, DESCALE_P1),
                       vrshrn_n_s32(tmp4_h, DESCALE_P1));
-
-  tmp5_l = vaddq_s32(tmp5_l, z2_l);
-  tmp5_h = vaddq_s32(tmp5_h, z2_h);
+  int32x4_t tmp5_l = vmlal_lane_s16(z2_l, vget_low_s16(tmp5), consts.val[2], 1);
   tmp5_l = vaddq_s32(tmp5_l, z4_l);
+  int32x4_t tmp5_h = vmlal_lane_s16(z2_h, vget_high_s16(tmp5), consts.val[2], 1);
   tmp5_h = vaddq_s32(tmp5_h, z4_h);
   col5 = vcombine_s16(vrshrn_n_s32(tmp5_l, DESCALE_P1),
                       vrshrn_n_s32(tmp5_h, DESCALE_P1));
-
-  tmp6_l = vaddq_s32(tmp6_l, z2_l);
-  tmp6_h = vaddq_s32(tmp6_h, z2_h);
+  int32x4_t tmp6_l = vmlal_lane_s16(z2_l, vget_low_s16(tmp6), consts.val[2], 3);
   tmp6_l = vaddq_s32(tmp6_l, z3_l);
+  int32x4_t tmp6_h = vmlal_lane_s16(z2_h, vget_high_s16(tmp6), consts.val[2], 3);
   tmp6_h = vaddq_s32(tmp6_h, z3_h);
   col3 = vcombine_s16(vrshrn_n_s32(tmp6_l, DESCALE_P1),
                       vrshrn_n_s32(tmp6_h, DESCALE_P1));
-
-  tmp7_l = vaddq_s32(tmp7_l, z1_l);
-  tmp7_h = vaddq_s32(tmp7_h, z1_h);
+  int32x4_t tmp7_l = vmlal_lane_s16(z1_l, vget_low_s16(tmp7), consts.val[1], 2);
   tmp7_l = vaddq_s32(tmp7_l, z4_l);
+  int32x4_t tmp7_h = vmlal_lane_s16(z1_h, vget_high_s16(tmp7), consts.val[1], 2);
   tmp7_h = vaddq_s32(tmp7_h, z4_h);
   col1 = vcombine_s16(vrshrn_n_s32(tmp7_l, DESCALE_P1),
                       vrshrn_n_s32(tmp7_h, DESCALE_P1));
@@ -293,67 +269,39 @@ jsimd_fdct_islow_neon(DCTELEM *data)
   z2 = vaddq_s16(tmp5, tmp6);
   z3 = vaddq_s16(tmp4, tmp6);
   z4 = vaddq_s16(tmp5, tmp7);
-  /* sqrt(2) * c3 */
-  z5_l = vmull_lane_s16(vget_low_s16(z3), consts.val[1], 1);
-  z5_h = vmull_lane_s16(vget_high_s16(z3), consts.val[1], 1);
-  z5_l = vmlal_lane_s16(z5_l, vget_low_s16(z4), consts.val[1], 1);
-  z5_h = vmlal_lane_s16(z5_h, vget_high_s16(z4), consts.val[1], 1);
-
-  /* sqrt(2) * (-c1 + c3 + c5 - c7) */
-  tmp4_l = vmull_lane_s16(vget_low_s16(tmp4), consts.val[0], 0);
-  tmp4_h = vmull_lane_s16(vget_high_s16(tmp4), consts.val[0], 0);
-  /* sqrt(2) * ( c1 + c3 - c5 + c7) */
-  tmp5_l = vmull_lane_s16(vget_low_s16(tmp5), consts.val[2], 1);
-  tmp5_h = vmull_lane_s16(vget_high_s16(tmp5), consts.val[2], 1);
-  /* sqrt(2) * ( c1 + c3 + c5 - c7) */
-  tmp6_l = vmull_lane_s16(vget_low_s16(tmp6), consts.val[2], 3);
-  tmp6_h = vmull_lane_s16(vget_high_s16(tmp6), consts.val[2], 3);
-  /* sqrt(2) * ( c1 + c3 -c5 - c7) */
-  tmp7_l = vmull_lane_s16(vget_low_s16(tmp7), consts.val[1], 2);
-  tmp7_h = vmull_lane_s16(vget_high_s16(tmp7), consts.val[1], 2);
-
-  /* sqrt(2) * (c7 - c3) */
   z1_l = vmull_lane_s16(vget_low_s16(z1), consts.val[1], 0);
   z1_h = vmull_lane_s16(vget_high_s16(z1), consts.val[1], 0);
-  /* sqrt(2) * (-c1 - c3) */
   z2_l = vmull_lane_s16(vget_low_s16(z2), consts.val[2], 2);
   z2_h = vmull_lane_s16(vget_high_s16(z2), consts.val[2], 2);
-  /* sqrt(2) * (-c3 - c5) */
-  z3_l = vmull_lane_s16(vget_low_s16(z3), consts.val[2], 0);
-  z3_h = vmull_lane_s16(vget_high_s16(z3), consts.val[2], 0);
-  /* sqrt(2) * (c5 - c3) */
+  z3_l = vmull_lane_s16(vget_low_s16(z3), consts.val[0], 0);
+  z3_l = vmlal_lane_s16(z3_l, vget_low_s16(z4), consts.val[1], 1);
+  z3_h = vmull_lane_s16(vget_high_s16(z3), consts.val[0], 0);
+  z3_h = vmlal_lane_s16(z3_h, vget_high_s16(z4), consts.val[1], 1);
   z4_l = vmull_lane_s16(vget_low_s16(z4), consts.val[0], 1);
+  z4_l = vmlal_lane_s16(z4_l, vget_low_s16(z3), consts.val[1], 1);
   z4_h = vmull_lane_s16(vget_high_s16(z4), consts.val[0], 1);
-
-  z3_l = vaddq_s32(z3_l, z5_l);
-  z3_h = vaddq_s32(z3_h, z5_h);
-  z4_l = vaddq_s32(z4_l, z5_l);
-  z4_h = vaddq_s32(z4_h, z5_h);
-
-  tmp4_l = vaddq_s32(tmp4_l, z1_l);
-  tmp4_h = vaddq_s32(tmp4_h, z1_h);
+  z4_h = vmlal_lane_s16(z4_h, vget_high_s16(z3), consts.val[1], 1);
+  tmp4_l = vmlal_lane_s16(z1_l, vget_low_s16(tmp4), consts.val[2], 0);
   tmp4_l = vaddq_s32(tmp4_l, z3_l);
+  tmp4_h = vmlal_lane_s16(z1_h, vget_high_s16(tmp4), consts.val[2], 0);
   tmp4_h = vaddq_s32(tmp4_h, z3_h);
   row7 = vcombine_s16(vrshrn_n_s32(tmp4_l, DESCALE_P2),
                       vrshrn_n_s32(tmp4_h, DESCALE_P2));
-
-  tmp5_l = vaddq_s32(tmp5_l, z2_l);
-  tmp5_h = vaddq_s32(tmp5_h, z2_h);
+  tmp5_l = vmlal_lane_s16(z2_l, vget_low_s16(tmp5), consts.val[2], 1);
   tmp5_l = vaddq_s32(tmp5_l, z4_l);
+  tmp5_h = vmlal_lane_s16(z2_h, vget_high_s16(tmp5), consts.val[2], 1);
   tmp5_h = vaddq_s32(tmp5_h, z4_h);
   row5 = vcombine_s16(vrshrn_n_s32(tmp5_l, DESCALE_P2),
                       vrshrn_n_s32(tmp5_h, DESCALE_P2));
-
-  tmp6_l = vaddq_s32(tmp6_l, z2_l);
-  tmp6_h = vaddq_s32(tmp6_h, z2_h);
+  tmp6_l = vmlal_lane_s16(z2_l, vget_low_s16(tmp6), consts.val[2], 3);
   tmp6_l = vaddq_s32(tmp6_l, z3_l);
+  tmp6_h = vmlal_lane_s16(z2_h, vget_high_s16(tmp6), consts.val[2], 3);
   tmp6_h = vaddq_s32(tmp6_h, z3_h);
   row3 = vcombine_s16(vrshrn_n_s32(tmp6_l, DESCALE_P2),
                       vrshrn_n_s32(tmp6_h, DESCALE_P2));
-
-  tmp7_l = vaddq_s32(tmp7_l, z1_l);
-  tmp7_h = vaddq_s32(tmp7_h, z1_h);
+  tmp7_l = vmlal_lane_s16(z1_l, vget_low_s16(tmp7), consts.val[1], 2);
   tmp7_l = vaddq_s32(tmp7_l, z4_l);
+  tmp7_h = vmlal_lane_s16(z1_h, vget_high_s16(tmp7), consts.val[1], 2);
   tmp7_h = vaddq_s32(tmp7_h, z4_h);
   row1 = vcombine_s16(vrshrn_n_s32(tmp7_l, DESCALE_P2),
                       vrshrn_n_s32(tmp7_h, DESCALE_P2));

@@ -52,43 +52,16 @@ ALIGN(16) static const int16_t jsimd_fdct_ifast_neon_consts[] = {
   F_0_382, F_0_541, F_0_707, F_0_306
 };
 
-HIDDEN void
-jsimd_fdct_ifast_neon(DCTELEM *data)
+/* Fork: share the transform after the first four butterflies. */
+static INLINE void
+ifast_finish(DCTELEM *data, int bias, int16x8_t tmp0, int16x8_t tmp1, int16x8_t tmp2,
+             int16x8_t tmp3, int16x8_t tmp4, int16x8_t tmp5, int16x8_t tmp6,
+             int16x8_t tmp7)
 {
-  /* Load an 8x8 block of samples into Neon registers.  De-interleaving loads
-   * are used, followed by vuzp to transpose the block such that we have a
-   * column of samples per vector - allowing all rows to be processed at once.
-   */
-  int16x8x4_t data1 = vld4q_s16(data);
-  int16x8x4_t data2 = vld4q_s16(data + 4 * DCTSIZE);
-
-  int16x8x2_t cols_04 = vuzpq_s16(data1.val[0], data2.val[0]);
-  int16x8x2_t cols_15 = vuzpq_s16(data1.val[1], data2.val[1]);
-  int16x8x2_t cols_26 = vuzpq_s16(data1.val[2], data2.val[2]);
-  int16x8x2_t cols_37 = vuzpq_s16(data1.val[3], data2.val[3]);
-
-  int16x8_t col0 = cols_04.val[0];
-  int16x8_t col1 = cols_15.val[0];
-  int16x8_t col2 = cols_26.val[0];
-  int16x8_t col3 = cols_37.val[0];
-  int16x8_t col4 = cols_04.val[1];
-  int16x8_t col5 = cols_15.val[1];
-  int16x8_t col6 = cols_26.val[1];
-  int16x8_t col7 = cols_37.val[1];
-
-  /* Pass 1: process rows. */
+  int16x8_t col0, col1, col2, col3, col4, col5, col6, col7;
 
   /* Load DCT conversion constants. */
   const int16x4_t consts = vld1_s16(jsimd_fdct_ifast_neon_consts);
-
-  int16x8_t tmp0 = vaddq_s16(col0, col7);
-  int16x8_t tmp7 = vsubq_s16(col0, col7);
-  int16x8_t tmp1 = vaddq_s16(col1, col6);
-  int16x8_t tmp6 = vsubq_s16(col1, col6);
-  int16x8_t tmp2 = vaddq_s16(col2, col5);
-  int16x8_t tmp5 = vsubq_s16(col2, col5);
-  int16x8_t tmp3 = vaddq_s16(col3, col4);
-  int16x8_t tmp4 = vsubq_s16(col3, col4);
 
   /* Even part */
   int16x8_t tmp10 = vaddq_s16(tmp0, tmp3);    /* phase 2 */
@@ -97,6 +70,7 @@ jsimd_fdct_ifast_neon(DCTELEM *data)
   int16x8_t tmp12 = vsubq_s16(tmp1, tmp2);
 
   col0 = vaddq_s16(tmp10, tmp11);             /* phase 3 */
+  col0 = vsubq_s16(col0, vdupq_n_s16(bias));
   col4 = vsubq_s16(tmp10, tmp11);
 
   int16x8_t z1 = vqdmulhq_lane_s16(vaddq_s16(tmp12, tmp13), consts, 2);
@@ -207,3 +181,75 @@ jsimd_fdct_ifast_neon(DCTELEM *data)
   vst1q_s16(data + 6 * DCTSIZE, row6);
   vst1q_s16(data + 7 * DCTSIZE, row7);
 }
+
+
+HIDDEN void
+jsimd_fdct_ifast_neon(DCTELEM *data)
+{
+  /* Load an 8x8 block of samples into Neon registers.  De-interleaving loads
+   * are used, followed by vuzp to transpose the block such that we have a
+   * column of samples per vector - allowing all rows to be processed at once.
+   */
+  int16x8x4_t data1 = vld4q_s16(data);
+  int16x8x4_t data2 = vld4q_s16(data + 4 * DCTSIZE);
+
+  int16x8x2_t cols_04 = vuzpq_s16(data1.val[0], data2.val[0]);
+  int16x8x2_t cols_15 = vuzpq_s16(data1.val[1], data2.val[1]);
+  int16x8x2_t cols_26 = vuzpq_s16(data1.val[2], data2.val[2]);
+  int16x8x2_t cols_37 = vuzpq_s16(data1.val[3], data2.val[3]);
+
+  int16x8_t col0 = cols_04.val[0];
+  int16x8_t col1 = cols_15.val[0];
+  int16x8_t col2 = cols_26.val[0];
+  int16x8_t col3 = cols_37.val[0];
+  int16x8_t col4 = cols_04.val[1];
+  int16x8_t col5 = cols_15.val[1];
+  int16x8_t col6 = cols_26.val[1];
+  int16x8_t col7 = cols_37.val[1];
+
+  /* Pass 1: process rows. */
+
+  int16x8_t tmp0 = vaddq_s16(col0, col7);
+  int16x8_t tmp7 = vsubq_s16(col0, col7);
+  int16x8_t tmp1 = vaddq_s16(col1, col6);
+  int16x8_t tmp6 = vsubq_s16(col1, col6);
+  int16x8_t tmp2 = vaddq_s16(col2, col5);
+  int16x8_t tmp5 = vsubq_s16(col2, col5);
+  int16x8_t tmp3 = vaddq_s16(col3, col4);
+  int16x8_t tmp4 = vsubq_s16(col3, col4);
+
+  ifast_finish(data, 0, tmp0, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7);
+}
+
+
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+/* Fork: Ouro's byte gather turns two opposing columns into the halves
+ * of one register.  Their differences cancel the level shift.  All
+ * four sums have the same bias, which reaches only the first DC term.
+ */
+HIDDEN void
+jsimd_convsamp_ifast_neon(JSAMPARRAY rows, JDIMENSION col, DCTELEM *data)
+{
+  const uint8x16_t first = { 0, 8, 16, 24, 32, 40, 48, 56,
+                              7, 15, 23, 31, 39, 47, 55, 63 };
+  const uint8x16_t step = { 1, 1, 1, 1, 1, 1, 1, 1,
+                            255, 255, 255, 255, 255, 255, 255, 255 };
+  uint8x16x4_t samples;
+  int16x8_t sums[4], diffs[4];
+
+  for (int i = 0; i < 4; i++)
+    samples.val[i] = vcombine_u8(vld1_u8(rows[2 * i] + col),
+                                 vld1_u8(rows[2 * i + 1] + col));
+
+  for (int i = 0; i < 4; i++) {
+    uint8x16_t index = vmlaq_u8(first, step, vdupq_n_u8((uint8_t)i));
+    uint8x16_t x = vqtbl4q_u8(samples, index);
+    uint8x8_t l = vget_low_u8(x), r = vget_high_u8(x);
+
+    sums[i] = vreinterpretq_s16_u16(vaddl_u8(l, r));
+    diffs[i] = vreinterpretq_s16_u16(vsubl_u8(l, r));
+  }
+  ifast_finish(data, 8 * CENTERJSAMPLE, sums[0], sums[1], sums[2], sums[3],
+               diffs[3], diffs[2], diffs[1], diffs[0]);
+}
+#endif

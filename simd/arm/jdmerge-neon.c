@@ -68,6 +68,40 @@ merged_sum(int16x8_t delta, uint8x8_t y)
   return vreinterpretq_s16_u16(vaddw_u8(vreinterpretq_u16_s16(delta), y));
 }
 
+/* Fork: for h2v1 keep luma separated into odd and even samples. */
+static INLINE uint8x16_t
+merged_alternate(int16x8_t delta, uint8x8_t even, uint8x8_t odd)
+{
+  uint8x8_t a = vqmovun_s16(merged_sum(delta, even));
+  uint8x8_t b = vqmovun_s16(merged_sum(delta, odd));
+
+  return vzip1q_u8(vcombine_u8(a, a), vcombine_u8(b, b));
+}
+
+/* For centered b and r, 64 * (G - Y) before rounding equals
+ * 84*r - 20048*(36*b + 212*r)/32768.  The inner floor drops only
+ * fractional bits that the final rounded shift discards anyway.
+ * The largest absolute intermediate is 31744.
+ */
+static INLINE uint8x16x3_t
+merged_triples(uint8x8_t even, uint8x8_t odd, uint8x8_t cb, uint8x8_t cr)
+{
+  uint16x8_t bias = vdupq_n_u16((uint16_t)-128);
+  int16x8_t b = vreinterpretq_s16_u16(vaddw_u8(bias, cb));
+  int16x8_t r = vreinterpretq_s16_u16(vaddw_u8(bias, cr));
+  int16x8_t t = vmlaq_n_s16(vmulq_n_s16(b, 36), r, 212);
+  int16x8_t h = vmlaq_n_s16(vqdmulhq_n_s16(t, -20048), r, 84);
+  int16x8_t dg = vrshrq_n_s16(h, 6);
+  int16x8_t dr = vqrdmulhq_n_s16(vshlq_n_s16(r, 1), F_1_402);
+  int16x8_t db = vqrdmulhq_n_s16(vshlq_n_s16(b, 1), F_1_772);
+  uint8x16x3_t rgb;
+
+  rgb.val[0] = merged_alternate(dr, even, odd);
+  rgb.val[1] = merged_alternate(dg, even, odd);
+  rgb.val[2] = merged_alternate(db, even, odd);
+  return rgb;
+}
+
 static INLINE uint8x16_t
 merged_channel(int16x8_t lo, int16x8_t hi, uint8x16_t y)
 {

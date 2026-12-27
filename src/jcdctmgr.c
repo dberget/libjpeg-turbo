@@ -515,6 +515,17 @@ forward_DCT(j_compress_ptr cinfo, jpeg_component_info *compptr,
 
   sample_data += start_row;     /* fold in the vertical offset once */
 
+#ifdef USE_NEON_SAMPLE_IFAST
+  /* Fork: fuse only when both regular SIMD methods were selected. */
+  if (do_convsamp == jsimd_convsamp_neon && do_dct == jsimd_fdct_ifast_neon) {
+    for (bi = 0; bi < num_blocks; bi++, start_col += DCTSIZE) {
+      jsimd_convsamp_ifast_neon(sample_data, start_col, workspace);
+      (*do_quantize) (coef_blocks[bi], divisors, workspace);
+    }
+    return;
+  }
+#endif
+
   for (bi = 0; bi < num_blocks; bi++, start_col += DCTSIZE) {
     /* Load data into workspace, applying unsigned->signed conversion */
 #ifdef WITH_PROFILE
