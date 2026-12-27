@@ -1,3 +1,63 @@
+libjpeg-turbo with faster RGBX and RGBA compression on Arm
+==========================================================
+
+This fork optimizes two input conversions used during JPEG compression on
+little-endian AArch64. Both use native NEON intrinsics and ignore the fourth
+byte. The public API, other pixel layouts, and decompression are unchanged.
+
+* [RGBX/RGBA to grayscale](simd/arm/jcgray-neon.c) splits each fixed-point
+  coefficient into high and low bytes and uses two unsigned dot products to
+  compute luminance. This path requires a compiler target that defines
+  `__ARM_FEATURE_DOTPROD`. Other targets keep the original implementation.
+* [RGBX/RGBA to YCbCr](simd/arm/jccolor-neon.c) computes R − G and B − G once
+  and reuses them for all three output planes. This keeps the arithmetic in
+  16-bit lanes and works with baseline AArch64 NEON.
+
+## Benchmark results
+
+We compared the [grayscale change](https://github.com/dberget/libjpeg-turbo/commit/989f6251)
+and the [combined fork](https://github.com/dberget/libjpeg-turbo/commit/ad0f42c2)
+with [upstream a09e1684](https://github.com/libjpeg-turbo/libjpeg-turbo/commit/a09e1684e478f24a7d37b2413e4e4367b0157541)
+on one Apple M3 Pro performance core using Apple Clang 21.0.0, Release builds
+(`-O3 -DNDEBUG`), and ARM64 SIMD. The grayscale measurements were taken before
+the color change. All benchmark inputs used RGBX.
+
+**Complete JPEG compression.** Each range shows the increase in JPEGs encoded
+per CPU cycle across quality settings 75 and 95 and two runs with the library
+load order reversed. Timing includes compressor setup through destruction,
+with input and output in memory.
+
+| Input | Grayscale | Color 4:2:0 | Color 4:4:4 |
+|---|---:|---:|---:|
+| testorig.ppm, 227 × 149 | +5.56% to +7.60% | +12.02% to +13.43% | +6.67% to +8.85% |
+| Same image tiled, 1920 × 1080 | +3.40% to +4.36% | +9.23% to +11.81% | +4.97% to +7.06% |
+| Synthetic, 1920 × 1080 | +2.62% to +4.10% | +7.58% to +10.36% | +3.56% to +5.07% |
+
+**Conversion alone.** Each cell shows the speedup over upstream in the first
+and second runs, using the best cycle count for each implementation. Sizes
+refer to RGBX input bytes.
+
+| Row size | Grayscale | YCbCr |
+|---|---:|---:|
+| ~32 B | 1.775× / 1.809× | 1.544× / 1.531× |
+| 16–300 B | 1.686× / 1.723× | 1.957× / 1.878× |
+| ~1 KB | 1.840× / 1.878× | 2.005× / 1.989× |
+| ~4 KB | 1.672× / 1.675× | 2.090× / 2.086× |
+| 100 KB | 1.624× / 1.625× | 2.246× / 2.248× |
+| 10 MB | 1.626× / 1.626× | 2.249× / 2.250× |
+
+The encoder tests alternated implementations and used the median of paired
+cycle ratios after four warmups. Each case had 51 performance-core pairs
+except one tiled grayscale run at quality 75, which had 16. The small
+grayscale image showed more timing noise. These measurements cover one
+processor, one photo and synthetic data. Results will vary with image
+content, compiler and CPU.
+
+Both converters matched upstream for all 16,777,216 RGB triples with two
+different fourth-byte values. Every benchmark JPEG matched byte for byte.
+The combined fork passed all 212 tests in this build configuration.
+
+
 Background
 ==========
 
