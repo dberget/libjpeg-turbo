@@ -1,0 +1,9 @@
+(array x i16 n) (room out i16 n)
+(for b (/ n 64)
+ (let p (* 64 b))
+ (for i 4
+  (for j 8
+   (let u (at x (+ p (* j 8) i)) v (at x (+ p (* j 8) (- 7 i))))
+   (let a (- (& (+ u 128) 255) 128) c (- (& (+ v 128) 255) 128))
+   (put out (+ p (* 8 i) j) (+ a c))
+   (put out (+ p (* 8 (- 7 i)) j) (- a c)))))

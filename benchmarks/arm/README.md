@@ -1,5 +1,82 @@
 # Arm64 benchmarks
 
+## Standalone sample conversion and fast forward DCT
+
+We measured [8898f2ba](https://github.com/dberget/libjpeg-turbo/commit/8898f2ba)
+against [upstream a09e1684](https://github.com/libjpeg-turbo/libjpeg-turbo/commit/a09e1684e478f24a7d37b2413e4e4367b0157541)
+on an Apple M3 Pro with Apple Clang 21, Release static builds and the
+same two load orders as the earlier sweep. These numbers compare compiled
+library implementations. Ouro's native and exported C timings are separate.
+
+**51 of 54** cleared 1% in both runs of the common sweep. The two inverse
+DCTs below cleared 1% on the mixed block sequence. Sample conversion only
+cleared it in the isolated repeated-block test. All 54 therefore have a
+measured win on at least one workload. The benefit varies with the caller
+and the input.
+
+| Routine and input | First | Reverse |
+|---|---:|---:|
+| Fast FDCT, including block copy | 1.0304× | 1.0304× |
+| Sample conversion, sweep wrapper | 1.0059× | 1.0064× |
+| Sample conversion, direct, same block | 1.0271× | 1.0282× |
+| Sample conversion, direct, consecutive blocks | 0.9955× | 0.9989× |
+| Fast IDCT, mixed blocks | 1.0177× | 1.0170× |
+| 4×4 IDCT, mixed blocks | 1.0247× | 1.0145× |
+| Fused conversion + fast FDCT, separate comparison | 1.1477× | 1.1400× |
+
+The [sweep](sweep-first.csv) and [reverse sweep](sweep-reverse.csv)
+use the best cycles in 101 pairs as described below. See also the mixed
+[block runs](corpus-first.csv) and [reverse order](corpus-reverse.csv).
+For fast inverse DCT we moved the dense case ahead of the sparse cases
+after the previous mixed-block advantage disappeared in an intermediate
+build. Code layout can affect small differences.
+
+The [direct converter test](walk-first.csv) and [reverse run](walk-reverse.csv)
+call the internal function pointers with the same rows and destination.
+Each batch repeats offset zero or advances eight pixels at a time across
+1,920 pixels. The table uses the median of 501 performance-core pairs.
+The CSVs also report the ratio of best cycle counts. A control with two
+copies of upstream exposed a 3% bias when using different output addresses.
+Both timed calls now reuse one address. We check all 240 outputs separately.
+
+The converter stages the eight pointers before loading samples. We tried
+80 schedules in C, widening subtraction, sign extension after XOR, grouped
+stores and hand-scheduled assembly. The selected order leaves raster stores
+intact. The small repeated-block gain did not carry over to consecutive blocks.
+
+For fast FDCT, the converter guarantees values from −128 to 127. Gather the
+low bytes, pack adjacent columns into low and high halves, and gather their
+mirror columns in matching order. Signed widening sums and differences
+then use both halves without extracting lanes. Pairing each column with
+its own mirror in one register tied upstream. Deinterleaving byte loads
+lost time. Changing the later transpose alone had little effect.
+
+The [Ouro model](ouro/center.ouro) covers this first stage. The reference
+explicitly sign-extends each low byte so arbitrary challenge inputs test
+the model's narrowing semantics. The challenge passed 36,916 inputs and
+the C export matched on four files. The integrated stress test separately
+compares centered samples, standalone and fused fast DCT, and accurate DCT
+against upstream on 131,072 cases. All 198 image cases matched. CTest
+passed 212/212 static tests without TurboJPEG, 332/332 static tests with
+TurboJPEG and 332/332 shared tests with TurboJPEG.
+
+Full compression gained 13–19% on testorig and 12–23% on noise over
+upstream, including previous changes. See [first](encode-first.csv) and
+[reverse](encode-reverse.csv). Normal fast compression already uses the
+fused path. The standalone FDCT gain does not compound with fusion.
+
+Use the reproduction commands below, adding these from the benchmark directory
+with the same four arguments.
+
+    sh walk.sh "$@"
+    REVERSE_ORDER=1 sh walk.sh "$@"
+
+In the writable Ouro copy after generate.py, also run
+
+    sh center.sh "$O" "$d"
+
+## Previous measurements at c8258470
+
 We compared [c8258470](https://github.com/dberget/libjpeg-turbo/commit/c8258470)
 against [upstream a09e1684](https://github.com/libjpeg-turbo/libjpeg-turbo/commit/a09e1684e478f24a7d37b2413e4e4367b0157541).
 The original 54 are the Arm NEON entry points in this sweep. We count
