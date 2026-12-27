@@ -3,6 +3,9 @@ import subprocess, sys
 symbols = subprocess.check_output(['nm','-gU',sys.argv[1]],text=True)
 names = sorted(line.split()[-1][7:-5] for line in symbols.splitlines()
                if ' T _jsimd_' in line and line.endswith('_neon'))
+fused='convsamp_ifast' in names
+if not fused: names=sorted(names+['convsamp_ifast'])
+else: print('extern void jsimd_convsamp_ifast_neon(JSAMPARRAY, JDIMENSION, DCTELEM *);')
 assert names and len(set(names)) == len(names)
 print('const char *names[] = {')
 for name in names: print(f'    "{name}",')
@@ -20,6 +23,11 @@ for i,n in enumerate(names):
     elif n.startswith('fdct_'):
         print(f'    case {i}: memcpy(work, coef, sizeof coef); {f}(work); break;')
         continue
+    elif n=='convsamp_ifast':
+        if not fused:
+            print(f'    case {i}: jsimd_convsamp_neon(rows, 0, work); jsimd_fdct_ifast_neon(work); break;')
+            continue
+        args='rows, 0, work'
     elif n=='convsamp': args='rows, 0, work'
     elif n=='quantize': args='work, divs, coef'
     elif n=='huff_encode_one_block':

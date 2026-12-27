@@ -1,0 +1,9 @@
+image,dct,quality,pairs,p10,median,p90
+testorig,accurate,75,51,1.1321,1.1396,1.1469
+testorig,accurate,95,51,1.1320,1.1396,1.1500
+noise,accurate,75,51,1.0787,1.1213,1.1368
+noise,accurate,95,51,1.1551,1.1937,1.2207
+testorig,fast,75,51,1.1640,1.1788,1.1891
+testorig,fast,95,51,1.1612,1.1767,1.1865
+noise,fast,75,51,1.0855,1.1328,1.1475
+noise,fast,95,51,1.1721,1.2161,1.2441

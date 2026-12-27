@@ -1,0 +1,8 @@
+(array x bytes n) (room out i16 n)
+(for b (/ n 64)
+ (let p (* 64 b))
+ (for i 4
+  (for j 8
+   (let a (at x (+ p (* j 8) i)) c (at x (+ p (* j 8) (- 7 i))))
+   (put out (+ p (* 8 i) j) (- (+ a c) 256))
+   (put out (+ p (* 8 (- 7 i)) j) (- a c)))))

@@ -1,0 +1,9 @@
+(array x whole n) (room out whole n)
+(for i n
+ (let b (at x i) s 0 pos 0)
+ (while (!= b 0)
+  (let j (ctz b))
+  (set s (+ (* s 31) (- j pos)))
+  (set pos (+ j 1))
+  (set b (& b (- b 1))))
+ (put out i s))

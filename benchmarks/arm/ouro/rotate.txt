@@ -1,0 +1,5 @@
+title Fold the shared odd DCT rotation into two integer dot products
+program direct.ouro
+truth rotation.ouro
+array x any -32768..32767 i16
+compare out

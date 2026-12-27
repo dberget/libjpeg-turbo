@@ -1,19 +1,23 @@
 libjpeg-turbo with optimized Arm color conversion and resampling
 ================================================================
 
-This fork optimizes Arm NEON color conversion, chroma resampling,
-quantization, progressive JPEG encoding and inverse DCT. The public API
-is unchanged.
+This fork optimizes Arm NEON JPEG compression and decompression. The
+public API is unchanged.
 
-On an Apple M3 Pro, **45 of 54 NEON routines** beat upstream by at least
-1% in both direct runs. Two more improved on mixed photo blocks. The latest
-changes include 1.46× for full-band progressive AC preparation, 1.21× for
-merged 4:2:0 RGBX output, and 1.09× for quantization. Constant blocks
-benefit most from the inverse DCT changes.
+On an Apple M3 Pro, **50 of 54 NEON routines** beat upstream by at least
+1% in both direct runs. Two more improved on mixed photo blocks, bringing
+the total to **52 individual wins**. The remaining two, sample conversion
+and fast forward DCT, run **1.15× faster together** in a fused path.
+Individually they remain within 1% of upstream.
 
-See [all measurements, test programs and Ouro experiments](benchmarks/arm/).
+Complete in-memory RGB compression was **14–23% faster** on the small
+testorig photo and **12–22% faster** on synthetic noise than upstream
+a09e1684. JPEG bytes matched. These ranges cover two quality levels,
+two DCT methods and both library load orders on this machine.
+
+See [measurements, reproduction steps and Ouro experiments](benchmarks/arm/).
 The [earlier sweep](ARM-BENCHMARKS.md) and RGBX benchmarks below describe
-the previous revisions.
+previous revisions.
 
 ## RGBX compression
 

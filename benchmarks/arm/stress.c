@@ -2,12 +2,17 @@
 #include "simd/jsimdint.h"
 #include "simd/arm/jchuff.h"
 
+#ifdef HAS_FUSED
+extern void jsimd_convsamp_ifast_neon(JSAMPARRAY, JDIMENSION, DCTELEM *);
+#endif
+
 typedef struct {
     unsigned char pixels[4][8][16], stream[1024];
     UJCOEF values[2][128];
     JCOEF q[64];
     size_t flags[3], put;
     int eob, used, free_bits;
+    DCTELEM fast[64], accurate[64];
 } Record;
 
 void check_block(unsigned n, Record *r)
@@ -43,17 +48,36 @@ void check_block(unsigned n, Record *r)
         if(i==2) jsimd_idct_4x4_neon(mul,x,rows,3);
         if(i==3) jsimd_idct_2x2_neon(mul,x,rows,3);
     }
+    JSAMPLE samples[8][16];
+    unsigned col=n%9;
+    for(int j=0;j<8;j++) {
+        rows[j]=samples[j];
+        for(int k=0;k<8;k++) {
+            int i=8*j+k;
+            rows[j][col+k]=n<256?n:n<512?((n>>k)&1)*255:work[i]>>8;
+        }
+    }
+    jsimd_convsamp_neon(rows,col,r->accurate);
+#ifdef HAS_FUSED
+    jsimd_convsamp_ifast_neon(rows,col,r->fast);
+#else
+    memcpy(r->fast,r->accurate,sizeof r->fast);
+    jsimd_fdct_ifast_neon(r->fast);
+#endif
+    jsimd_fdct_islow_neon(r->accurate);
     jsimd_quantize_neon(r->q,divs,work);
     int len=n%3==0?63:n%3==1?58:1+n%63;
     int start=64-len;
     jsimd_encode_mcu_AC_first_prepare_neon(work,jpeg_natural_order+start,len,n%14,r->values[0],r->flags);
     r->eob=jsimd_encode_mcu_AC_refine_prepare_neon(work,jpeg_natural_order+start,len,n%14,r->values[1],r->flags+1);
     for(int i=0;i<256;i++) {
-        codes.ehufco[i]=i;
-        codes.ehufsi[i]=9;
+        seed=1664525*seed+1013904223;
+        unsigned len=1+(seed>>28);
+        codes.ehufco[i]=(seed>>4)&((1u<<len)-1);
+        codes.ehufsi[i]=len;
     }
     for(int i=0;i<64;i++) x[i]%=1024;
-    state.cur.free_bits=n%64;
+    state.cur.free_bits=n%65;
     state.cur.put_buffer=0x33;
     r->used=jsimd_huff_encode_one_block_neon(&state,r->stream,x,(int)(n%2048)-1024,&codes,&codes)-r->stream;
     r->put=state.cur.put_buffer;

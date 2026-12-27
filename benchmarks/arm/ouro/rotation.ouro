@@ -1,0 +1,5 @@
+(array x i16 n) (room out i32 n)
+(for i (/ n 2)
+ (let j (* i 2) a (at x j) b (at x (+ j 1)) z (* 9633 (+ a b)))
+ (put out j (- z (* 16069 a)))
+ (put out (+ j 1) (- z (* 3196 b))))

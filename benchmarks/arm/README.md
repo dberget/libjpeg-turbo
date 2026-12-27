@@ -1,10 +1,37 @@
 # Arm64 benchmarks
 
-We compared [0594a665](https://github.com/dberget/libjpeg-turbo/commit/0594a665)
+We compared [c8258470](https://github.com/dberget/libjpeg-turbo/commit/c8258470)
 against [upstream a09e1684](https://github.com/libjpeg-turbo/libjpeg-turbo/commit/a09e1684e478f24a7d37b2413e4e4367b0157541).
-Of the 26 NEON functions left unchanged in the [previous round](../../ARM-BENCHMARKS.md),
-17 gained at least 1% in both direct runs. Two others gained on the mixed
-coefficient test. The other seven retain their original implementations.
+The original 54 are the Arm NEON entry points in this sweep. We count
+a win at 1% or better in both load orders. **50** passed on the direct
+fixture. **Two more** (fast and 4×4 inverse DCT) passed on the mixed
+block sequence below. Sample conversion and fast forward DCT were close
+to parity separately. The extra row `convsamp_ifast` compares their
+fused implementation against both calls in sequence and counts separately.
+
+## Full JPEG compression
+
+We compressed RGB to 4:2:0 in memory, including setup and teardown.
+The table shows median baseline cycles divided by fork cycles for 51
+performance-core pairs after four warmups. Each cell lists both load orders.
+Every pair produced identical JPEG bytes. The two inputs are a 227×149
+photo and 512×512 pseudo-random RGB noise. Results depend on image content
+and code layout. The upstream comparison includes earlier fork changes.
+
+| Input | DCT | Quality | vs. bcc29640 | vs. upstream |
+|---|---|---:|---:|---:|
+| testorig | accurate | 75 | 1.0163× / 1.0200× | 1.1810× / 1.1396× |
+| testorig | accurate | 95 | 1.0183× / 1.0303× | 1.1819× / 1.1396× |
+| noise | accurate | 75 | 1.0492× / 1.0359× | 1.1167× / 1.1213× |
+| noise | accurate | 95 | 1.1387× / 1.1455× | 1.2135× / 1.1937× |
+| testorig | fast | 75 | 1.0368× / 1.0378× | 1.2259× / 1.1788× |
+| testorig | fast | 95 | 1.0387× / 1.0434× | 1.2258× / 1.1767× |
+| noise | fast | 75 | 1.0523× / 1.0474× | 1.1306× / 1.1328× |
+| noise | fast | 95 | 1.1481× / 1.1340× | 1.2171× / 1.2161× |
+
+The CSVs include the 10th and 90th percentiles for the previous fork
+([first](prev-first.csv), [reverse](prev-reverse.csv)) and upstream
+([first](upstream-first.csv), [reverse](upstream-reverse.csv)).
 
 ## Direct measurements
 
@@ -24,60 +51,61 @@ Raw cycles and sample counts are in [first.csv](first.csv) and
 
 | Routine | First | Reverse |
 |---|---:|---:|
-| `convsamp` | 1.007× | 1.001× |
-| `encode_mcu_AC_first_prepare` | 1.459× | 1.457× |
-| `encode_mcu_AC_refine_prepare` | 1.254× | 1.254× |
-| `extbgr_gray_convert` | 1.399× | 1.407× |
-| `extbgr_ycc_convert` | 2.416× | 2.419× |
-| `extbgrx_gray_convert` | 1.327× | 1.323× |
-| `extbgrx_ycc_convert` | 2.220× | 2.220× |
-| `extrgb_gray_convert` | 1.409× | 1.408× |
-| `extrgb_ycc_convert` | 2.419× | 2.421× |
-| `extrgbx_gray_convert` | 1.633× | 1.630× |
-| `extrgbx_ycc_convert` | 2.227× | 2.228× |
-| `extxbgr_gray_convert` | 1.323× | 1.323× |
-| `extxbgr_ycc_convert` | 2.219× | 2.222× |
-| `extxrgb_gray_convert` | 1.318× | 1.323× |
-| `extxrgb_ycc_convert` | 2.222× | 2.221× |
-| `fdct_ifast` | 0.999× | 1.000× |
-| `fdct_islow` | 0.998× | 1.000× |
-| `h1v2_fancy_upsample` | 2.382× | 2.378× |
-| `h2v1_downsample` | 1.057× | 1.063× |
-| `h2v1_extbgr_merged_upsample` | 1.000× | 1.000× |
-| `h2v1_extbgrx_merged_upsample` | 1.078× | 1.079× |
-| `h2v1_extrgb_merged_upsample` | 0.999× | 1.001× |
-| `h2v1_extrgbx_merged_upsample` | 1.079× | 1.079× |
-| `h2v1_extxbgr_merged_upsample` | 1.078× | 1.083× |
-| `h2v1_extxrgb_merged_upsample` | 1.079× | 1.083× |
-| `h2v1_fancy_upsample` | 1.511× | 1.512× |
-| `h2v1_merged_upsample` | 1.003× | 0.999× |
-| `h2v1_upsample` | 1.445× | 1.464× |
-| `h2v2_downsample` | 1.026× | 1.026× |
-| `h2v2_extbgr_merged_upsample` | 1.080× | 1.078× |
-| `h2v2_extbgrx_merged_upsample` | 1.226× | 1.225× |
-| `h2v2_extrgb_merged_upsample` | 1.077× | 1.079× |
-| `h2v2_extrgbx_merged_upsample` | 1.210× | 1.210× |
-| `h2v2_extxbgr_merged_upsample` | 1.206× | 1.207× |
-| `h2v2_extxrgb_merged_upsample` | 1.207× | 1.206× |
-| `h2v2_fancy_upsample` | 1.117× | 1.117× |
-| `h2v2_merged_upsample` | 1.078× | 1.078× |
-| `h2v2_upsample` | 1.201× | 1.206× |
-| `huff_encode_one_block` | 1.002× | 0.998× |
-| `idct_2x2` | 1.071× | 1.071× |
-| `idct_4x4` | 1.000× | 1.000× |
-| `idct_ifast` | 0.999× | 1.000× |
-| `idct_islow` | 1.025× | 1.026× |
-| `quantize` | 1.087× | 1.088× |
-| `rgb_gray_convert` | 1.403× | 1.395× |
-| `rgb_ycc_convert` | 2.418× | 2.420× |
-| `ycc_extbgr_convert` | 1.017× | 1.021× |
-| `ycc_extbgrx_convert` | 1.152× | 1.154× |
-| `ycc_extrgb_convert` | 1.020× | 1.017× |
-| `ycc_extrgbx_convert` | 1.153× | 1.150× |
-| `ycc_extxbgr_convert` | 1.151× | 1.149× |
-| `ycc_extxrgb_convert` | 1.151× | 1.150× |
-| `ycc_rgb565_convert` | 1.043× | 1.046× |
-| `ycc_rgb_convert` | 1.019× | 1.018× |
+| `convsamp` | 1.0039× | 1.0090× |
+| `convsamp_ifast` | 1.1484× | 1.1500× |
+| `encode_mcu_AC_first_prepare` | 1.4269× | 1.4274× |
+| `encode_mcu_AC_refine_prepare` | 1.2546× | 1.2541× |
+| `extbgr_gray_convert` | 1.4053× | 1.4063× |
+| `extbgr_ycc_convert` | 2.4177× | 2.4176× |
+| `extbgrx_gray_convert` | 1.3274× | 1.3229× |
+| `extbgrx_ycc_convert` | 2.2204× | 2.2216× |
+| `extrgb_gray_convert` | 1.4006× | 1.4048× |
+| `extrgb_ycc_convert` | 2.4183× | 2.4206× |
+| `extrgbx_gray_convert` | 1.6285× | 1.6286× |
+| `extrgbx_ycc_convert` | 2.2270× | 2.2293× |
+| `extxbgr_gray_convert` | 1.3233× | 1.3235× |
+| `extxbgr_ycc_convert` | 2.2184× | 2.2214× |
+| `extxrgb_gray_convert` | 1.3216× | 1.3249× |
+| `extxrgb_ycc_convert` | 2.2214× | 2.2225× |
+| `fdct_ifast` | 1.0006× | 1.0003× |
+| `fdct_islow` | 1.0410× | 1.0375× |
+| `h1v2_fancy_upsample` | 2.4552× | 2.4441× |
+| `h2v1_downsample` | 1.2322× | 1.2385× |
+| `h2v1_extbgr_merged_upsample` | 1.0389× | 1.0438× |
+| `h2v1_extbgrx_merged_upsample` | 1.0791× | 1.0793× |
+| `h2v1_extrgb_merged_upsample` | 1.0385× | 1.0410× |
+| `h2v1_extrgbx_merged_upsample` | 1.0783× | 1.0768× |
+| `h2v1_extxbgr_merged_upsample` | 1.0739× | 1.0763× |
+| `h2v1_extxrgb_merged_upsample` | 1.0759× | 1.0776× |
+| `h2v1_fancy_upsample` | 1.8774× | 1.8697× |
+| `h2v1_merged_upsample` | 1.0394× | 1.0430× |
+| `h2v1_upsample` | 1.4492× | 1.4535× |
+| `h2v2_downsample` | 1.0514× | 1.0257× |
+| `h2v2_extbgr_merged_upsample` | 1.0774× | 1.0785× |
+| `h2v2_extbgrx_merged_upsample` | 1.2191× | 1.2180× |
+| `h2v2_extrgb_merged_upsample` | 1.0770× | 1.0768× |
+| `h2v2_extrgbx_merged_upsample` | 1.2162× | 1.2166× |
+| `h2v2_extxbgr_merged_upsample` | 1.2068× | 1.2070× |
+| `h2v2_extxrgb_merged_upsample` | 1.2219× | 1.2232× |
+| `h2v2_fancy_upsample` | 1.1172× | 1.1204× |
+| `h2v2_merged_upsample` | 1.0776× | 1.0783× |
+| `h2v2_upsample` | 1.2066× | 1.2061× |
+| `huff_encode_one_block` | 1.6954× | 1.7051× |
+| `idct_2x2` | 1.0740× | 1.0715× |
+| `idct_4x4` | 1.0000× | 1.0003× |
+| `idct_ifast` | 0.9978× | 0.9965× |
+| `idct_islow` | 1.0309× | 1.0293× |
+| `quantize` | 1.0875× | 1.0876× |
+| `rgb_gray_convert` | 1.4043× | 1.4018× |
+| `rgb_ycc_convert` | 2.4176× | 2.4213× |
+| `ycc_extbgr_convert` | 1.0191× | 1.0190× |
+| `ycc_extbgrx_convert` | 1.1506× | 1.1543× |
+| `ycc_extrgb_convert` | 1.0186× | 1.0195× |
+| `ycc_extrgbx_convert` | 1.1512× | 1.1512× |
+| `ycc_extxbgr_convert` | 1.1474× | 1.1504× |
+| `ycc_extxrgb_convert` | 1.1493× | 1.1510× |
+| `ycc_rgb565_convert` | 1.0466× | 1.0456× |
+| `ycc_rgb_convert` | 1.0193× | 1.0189× |
 
 ## Mixed and constant blocks
 
@@ -91,13 +119,37 @@ fixed nine-bit codes and resets the bit buffer per block. See the
 
 | Routine | Original blocks | DC only |
 |---|---:|---:|
-| Accurate IDCT | 1.056× / 1.061× | 2.211× / 2.252× |
-| Fast IDCT | 1.042× / 1.024× | 2.336× / 2.360× |
-| 4×4 IDCT | 1.018× / 1.026× | 1.309× / 1.307× |
-| First AC scan, coefficients 6–63 | 1.437× / 1.440× | — |
-| Refinement, coefficients 6–63 | 1.207× / 1.206× | — |
+| Huffman | 1.0365× / 1.0392× | 1.0000× / 1.0000× |
+| Accurate IDCT | 1.0448× / 1.0546× | 2.2098× / 2.2453× |
+| 4×4 IDCT | 1.0299× / 1.0181× | 1.3097× / 1.3063× |
+| Fast IDCT | 1.0316× / 1.0244× | 2.3233× / 2.3700× |
+| First AC scan, coefficients 6–63 | 1.4396× / 1.4393× | — |
+| Refinement, coefficients 6–63 | 1.2076× / 1.2065× | — |
 
-## What worked
+## The last seven
+
+* Huffman encoding combines adjacent leading nonzero AC symbols into a
+  single bit-buffer update. The dense synthetic case benefits most.
+  The mixed sequence gains 3.7–3.9% and constant blocks tie. Clearing the
+  lowest bit and pairing symbols across gaps failed to give consistent
+  gains. The final pair writer is hand-written C. The stress test caught
+  a buffer-state difference when only the second symbol caused a flush.
+  The corrected code preserves the unused bits too.
+* Accurate FDCT distributes the shared odd rotation. Ouro's solver
+  recovered −6436 and 6437, preserving the asymmetry of the original
+  rounded constants. The solution passed 44 of 44 exam cases.
+* Three merged 4:2:2 RGB/BGR routines now handle 32 pixels at a time.
+  The green-channel models agree across all 65,536 chroma pairs.
+  The 4:2:2 downsampler also improved after switching to four-way
+  loads, alternating rounded and truncated averages, and ZIP.
+* For fast FDCT, a table lookup gathers opposite columns directly
+  from sample bytes. The level shift cancels in differences and moves
+  to the DC term in the first pass. This avoids a separate block
+  conversion when both 8-bit NEON methods are active and profiling is
+  off. Grouped stores, paired loads, alternative transposes and doubled
+  multipliers gave no convincing standalone win.
+
+## Earlier experiments
 
 * The [Ouro](ouro/) experiments tested four permutation strategies against
   scalar indexing for AC order, full zigzag and matrix transpose. The main
@@ -111,7 +163,7 @@ fixed nine-bit codes and resets the bit buffer per block. See the
   forward DCT and fast IDCT by about 5–8%.
 * Merged upsampling duplicates chroma differences, reusing them across two
   rows for h2v2. Paired tables pack four-byte layouts. Three-byte h2v2
-  favors interleaved stores. Three-byte h2v1 lost with both approaches.
+  favors interleaved stores. In that round, three-byte h2v1 lost with both approaches.
   Permuting each channel separately, changing the green arithmetic,
   shifting to pack even/odd bytes, and unrolling failed to improve it.
 * Quantization selects odd halfwords of widened products with UZP2.
@@ -135,12 +187,22 @@ ENABLE_SHARED=OFF and WITH_TURBOJPEG=OFF. From this directory run
     sh corpus.sh "$@"
     REVERSE_ORDER=1 sh corpus.sh "$@"
 
+    sh encode.sh "$@"
+    REVERSE_ORDER=1 sh encode.sh "$@"
+    python3 images.py "$upstream_build" "$fork_build"
+
+For the incremental comparison, replace the first two arguments of
+encode.sh with the source and build directories for bcc29640.
+
 The stress test checks 131,072 coefficient cases, including all signed
 16-bit DC values with unit multipliers, varied scan lengths and point
-transforms, and all 16,777,216 YCbCr inputs for RGB565. The sweep checks
+transforms, randomized Huffman lengths and initial bit counts, sample
+offsets, fused and accurate forward DCT results, and all 16,777,216 YCbCr inputs for RGB565. The sweep checks
 all routines and compares logical row tails through width 260. Both
 Release CTest configurations passed, 212/212 without TurboJPEG and
-332/332 with it.
+332/332 with it. In 198 additional image cases the JPEG bytes and
+decoded RGB pixels matched upstream. The shared libraries also built
+with the same exported function names as upstream.
 
 ### Ouro and the C backend
 
@@ -152,6 +214,14 @@ Ouro executable in O, run
     python3 generate.py "$d"
     python3 color.py
     for s in run color quant extras probe; do sh "$s.sh" "$O" "$d"; done
+    sh seven.sh "$O" "$d"
+
+The last script compares bit traversal, green arithmetic and four ways
+to gather DCT inputs. The challenge runs passed 22,347 bit traversal
+cases and 54,914 gather cases. Ouro rejected `chip ext.16b` in the
+butterfly experiment, so the model uses `chip zip2.2d` for high halves.
+The models cover stages of the routines. We measured the integrated C
+separately.
 
 The scripts compile generated C with clang and check bytes against Ouro.
 Look for the comparison in each log. The library adapts the useful parts
