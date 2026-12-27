@@ -186,6 +186,39 @@ ifast_finish(DCTELEM *data, int bias, int16x8_t tmp0, int16x8_t tmp1, int16x8_t 
 HIDDEN void
 jsimd_fdct_ifast_neon(DCTELEM *data)
 {
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+  /* Fork: the 8-bit converter produces signed samples in [-128, 127].
+   * Gather adjacent columns into opposite halves of a vector and their
+   * mirror columns in the same order in a second vector.  This lets both
+   * halves feed widening butterflies without a lane extraction.
+   */
+  const uint8x16_t index[4] = {
+    { 0, 8, 16, 24, 32, 40, 48, 56, 1, 9, 17, 25, 33, 41, 49, 57 },
+    { 7, 15, 23, 31, 39, 47, 55, 63, 6, 14, 22, 30, 38, 46, 54, 62 },
+    { 2, 10, 18, 26, 34, 42, 50, 58, 3, 11, 19, 27, 35, 43, 51, 59 },
+    { 5, 13, 21, 29, 37, 45, 53, 61, 4, 12, 20, 28, 36, 44, 52, 60 }
+  };
+  uint8x16x4_t samples;
+  int8x16_t cols[4];
+
+  for (int i = 0; i < 4; i++) {
+    int16x8_t a = vld1q_s16(data + 16 * i);
+    int16x8_t b = vld1q_s16(data + 16 * i + 8);
+    samples.val[i] = vuzp1q_u8(vreinterpretq_u8_s16(a),
+                               vreinterpretq_u8_s16(b));
+  }
+  for (int i = 0; i < 4; i++)
+    cols[i] = vreinterpretq_s8_u8(vqtbl4q_u8(samples, index[i]));
+
+  int16x8_t tmp0 = vaddl_s8(vget_low_s8(cols[0]), vget_low_s8(cols[1]));
+  int16x8_t tmp7 = vsubl_s8(vget_low_s8(cols[0]), vget_low_s8(cols[1]));
+  int16x8_t tmp1 = vaddl_high_s8(cols[0], cols[1]);
+  int16x8_t tmp6 = vsubl_high_s8(cols[0], cols[1]);
+  int16x8_t tmp2 = vaddl_s8(vget_low_s8(cols[2]), vget_low_s8(cols[3]));
+  int16x8_t tmp5 = vsubl_s8(vget_low_s8(cols[2]), vget_low_s8(cols[3]));
+  int16x8_t tmp3 = vaddl_high_s8(cols[2], cols[3]);
+  int16x8_t tmp4 = vsubl_high_s8(cols[2], cols[3]);
+#else
   /* Load an 8x8 block of samples into Neon registers.  De-interleaving loads
    * are used, followed by vuzp to transpose the block such that we have a
    * column of samples per vector - allowing all rows to be processed at once.
@@ -217,6 +250,7 @@ jsimd_fdct_ifast_neon(DCTELEM *data)
   int16x8_t tmp5 = vsubq_s16(col2, col5);
   int16x8_t tmp3 = vaddq_s16(col3, col4);
   int16x8_t tmp4 = vsubq_s16(col3, col4);
+#endif
 
   ifast_finish(data, 0, tmp0, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7);
 }

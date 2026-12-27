@@ -40,14 +40,26 @@ HIDDEN void
 jsimd_convsamp_neon(JSAMPARRAY sample_data, JDIMENSION start_col,
                     DCTELEM *workspace)
 {
-  uint8x8_t samp_row0 = vld1_u8(sample_data[0] + start_col);
-  uint8x8_t samp_row1 = vld1_u8(sample_data[1] + start_col);
-  uint8x8_t samp_row2 = vld1_u8(sample_data[2] + start_col);
-  uint8x8_t samp_row3 = vld1_u8(sample_data[3] + start_col);
-  uint8x8_t samp_row4 = vld1_u8(sample_data[4] + start_col);
-  uint8x8_t samp_row5 = vld1_u8(sample_data[5] + start_col);
-  uint8x8_t samp_row6 = vld1_u8(sample_data[6] + start_col);
-  uint8x8_t samp_row7 = vld1_u8(sample_data[7] + start_col);
+  /* Fork: stage all four row pointer pairs before the dependent sample
+   * loads.  The order was selected on Apple M3 Pro.  Stores remain in
+   * raster order, with no assumption about the distance between rows.
+   */
+  JSAMPROW p6 = sample_data[6];
+  JSAMPROW p7 = sample_data[7];
+  JSAMPROW p2 = sample_data[2];
+  JSAMPROW p3 = sample_data[3];
+  JSAMPROW p0 = sample_data[0];
+  JSAMPROW p1 = sample_data[1];
+  JSAMPROW p4 = sample_data[4];
+  JSAMPROW p5 = sample_data[5];
+  uint8x8_t samp_row2 = vld1_u8(p2 + start_col);
+  uint8x8_t samp_row3 = vld1_u8(p3 + start_col);
+  uint8x8_t samp_row4 = vld1_u8(p4 + start_col);
+  uint8x8_t samp_row5 = vld1_u8(p5 + start_col);
+  uint8x8_t samp_row6 = vld1_u8(p6 + start_col);
+  uint8x8_t samp_row7 = vld1_u8(p7 + start_col);
+  uint8x8_t samp_row0 = vld1_u8(p0 + start_col);
+  uint8x8_t samp_row1 = vld1_u8(p1 + start_col);
 
   int16x8_t row0 =
     vreinterpretq_s16_u16(vsubl_u8(samp_row0, vdup_n_u8(CENTERJSAMPLE)));

@@ -12,7 +12,7 @@ typedef struct {
     JCOEF q[64];
     size_t flags[3], put;
     int eob, used, free_bits;
-    DCTELEM fast[64], accurate[64];
+    DCTELEM fast[64], accurate[64], separate[64], centered[64];
 } Record;
 
 void check_block(unsigned n, Record *r)
@@ -57,7 +57,10 @@ void check_block(unsigned n, Record *r)
             rows[j][col+k]=n<256?n:n<512?((n>>k)&1)*255:work[i]>>8;
         }
     }
-    jsimd_convsamp_neon(rows,col,r->accurate);
+    jsimd_convsamp_neon(rows,col,r->centered);
+    memcpy(r->accurate,r->centered,sizeof r->accurate);
+    memcpy(r->separate,r->centered,sizeof r->separate);
+    jsimd_fdct_ifast_neon(r->separate);
 #ifdef HAS_FUSED
     jsimd_convsamp_ifast_neon(rows,col,r->fast);
 #else
