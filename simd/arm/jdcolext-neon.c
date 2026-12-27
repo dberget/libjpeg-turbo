@@ -87,6 +87,12 @@ jsimd_ycc_rgb_convert_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
                  first, last);
       ycc_store3(vget_high_u8(y), vget_high_u8(cb), vget_high_u8(cr),
                  outptr + 24, first, last);
+#elif SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && \
+      !defined(WITH_SIMDE) && RGB_PIXELSIZE == 2
+      vst1q_u16((uint16_t *)outptr,
+                ycc_565(vget_low_u8(y), vget_low_u8(cb), vget_low_u8(cr)));
+      vst1q_u16((uint16_t *)outptr + 8,
+                ycc_565(vget_high_u8(y), vget_high_u8(cb), vget_high_u8(cr)));
 #else
       /* Subtract 128 from Cb and Cr. */
       int16x8_t cr_128_l =

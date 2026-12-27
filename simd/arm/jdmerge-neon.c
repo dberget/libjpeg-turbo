@@ -38,6 +38,58 @@ ALIGN(16) static const int16_t jsimd_ycc_rgb_convert_neon_consts[] = {
 };
 
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+/* Fork: expand each chroma difference once, then reuse it across the
+ * two adjacent luma samples and, for h2v2, across both output rows.
+ */
+typedef struct {
+  int16x8_t r, g, b;
+} merged_delta;
+
+static INLINE merged_delta
+merged_low(int16x8_t r, int16x8_t g, int16x8_t b)
+{
+  merged_delta d = { vzip1q_s16(r, r), vzip1q_s16(g, g), vzip1q_s16(b, b) };
+
+  return d;
+}
+
+static INLINE merged_delta
+merged_high(int16x8_t r, int16x8_t g, int16x8_t b)
+{
+  merged_delta d = { vzip2q_s16(r, r), vzip2q_s16(g, g), vzip2q_s16(b, b) };
+
+  return d;
+}
+
+static INLINE int16x8_t
+merged_sum(int16x8_t delta, uint8x8_t y)
+{
+  return vreinterpretq_s16_u16(vaddw_u8(vreinterpretq_u16_s16(delta), y));
+}
+
+static INLINE uint8x16_t
+merged_channel(int16x8_t lo, int16x8_t hi, uint8x16_t y)
+{
+  return vqmovun_high_s16(vqmovun_s16(merged_sum(lo, vget_low_u8(y))),
+                          merged_sum(hi, vget_high_u8(y)));
+}
+
+/* Ouro's paired tables store R and B together, then opacity and G. */
+static INLINE void
+merged_store8(JSAMPROW dst, uint8x8_t y, merged_delta d, uint8x16_t index)
+{
+  uint8x16x2_t pair;
+
+  pair.val[0] = vqmovun_high_s16(vqmovun_s16(merged_sum(d.r, y)),
+                                 merged_sum(d.b, y));
+  pair.val[1] = vqmovun_high_s16(vdup_n_u8(255), merged_sum(d.g, y));
+  vst1q_u8(dst, vqtbl2q_u8(pair, index));
+  vst1q_u8(dst + 16, vqtbl2q_u8(pair, vaddq_u8(index, vdupq_n_u8(4))));
+}
+#endif
+
+
 /* Include inline routines for colorspace extensions. */
 
 #include "jdmrgext-neon.c"

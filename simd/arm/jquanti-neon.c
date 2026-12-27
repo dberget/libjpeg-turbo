@@ -95,6 +95,28 @@ jsimd_quantize_neon(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
   DCTELEM *shift_ptr = divisors + 3 * DCTSIZE2;
   int i;
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+  /* Fork: Ouro's oddx8 selects both high product halves with one UZP2.
+   * Keep the full unsigned product and the original variable shift.
+   */
+#ifdef __clang__
+#pragma unroll
+#endif
+  for (i = 0; i < DCTSIZE2; i += 8) {
+    int16x8_t v = vld1q_s16(workspace + i);
+    uint16x8_t a = vaddq_u16(vld1q_u16(corr_ptr + i),
+                             vreinterpretq_u16_s16(vabsq_s16(v)));
+    uint16x8_t r = vld1q_u16(recip_ptr + i);
+    uint32x4_t l = vmull_u16(vget_low_u16(a), vget_low_u16(r));
+    uint32x4_t h = vmull_high_u16(a, r);
+    uint16x8_t m = vuzp2q_u16(vreinterpretq_u16_u32(l),
+                              vreinterpretq_u16_u32(h));
+    int16x8_t shift = vnegq_s16(vld1q_s16(shift_ptr + i));
+    int16x8_t q = vreinterpretq_s16_u16(vshlq_u16(m, shift));
+
+    vst1q_s16(out_ptr + i, vbslq_s16(vcltzq_s16(v), vnegq_s16(q), q));
+  }
+#else
 #if defined(__clang__) && SIMD_ARCHITECTURE == ARM64
 #pragma unroll
 #endif
@@ -185,4 +207,5 @@ jsimd_quantize_neon(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
     vst1q_s16(out_ptr + (i + 2) * DCTSIZE, row2);
     vst1q_s16(out_ptr + (i + 3) * DCTSIZE, row3);
   }
+#endif
 }

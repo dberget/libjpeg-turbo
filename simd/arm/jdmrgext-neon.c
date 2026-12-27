@@ -55,6 +55,22 @@
  * buffer allocated by the calling program.
  */
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+#define MERGED_EXPAND
+#ifdef RGB_ALPHA
+#define MERGED_PACKED
+#if RGB_RED == 0
+#define MERGED_ORDER  { 0,24,8,16, 1,25,9,16, 2,26,10,16, 3,27,11,16 }
+#elif RGB_RED == 2
+#define MERGED_ORDER  { 8,24,0,16, 9,25,1,16, 10,26,2,16, 11,27,3,16 }
+#elif RGB_RED == 1
+#define MERGED_ORDER  { 16,0,24,8, 16,1,25,9, 16,2,26,10, 16,3,27,11 }
+#else
+#define MERGED_ORDER  { 16,8,24,0, 16,9,25,1, 16,10,26,2, 16,11,27,3 }
+#endif
+#endif
+#endif
+
 /* Upsample and color convert for the case of 2:1 horizontal and 1:1 vertical.
  */
 
@@ -75,13 +91,20 @@ jsimd_h2v1_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
   inptr2 = input_buf[2][in_row_group_ctr];
   outptr = output_buf[0];
 
+#ifdef MERGED_PACKED
+  const uint8x16_t order = MERGED_ORDER;
+#endif
   int cols_remaining = output_width;
   for (; cols_remaining >= 16; cols_remaining -= 16) {
+#ifdef MERGED_PACKED
+    uint8x16_t y = vld1q_u8(inptr0);
+#else
     /* De-interleave Y component values into two separate vectors, one
      * containing the component values with even-numbered indices and one
      * containing the component values with odd-numbered indices.
      */
     uint8x8x2_t y = vld2_u8(inptr0);
+#endif
     uint8x8_t cb = vld1_u8(inptr1);
     uint8x8_t cr = vld1_u8(inptr2);
     /* Subtract 128 from Cb and Cr. */
@@ -101,6 +124,13 @@ jsimd_h2v1_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
     int16x8_t r_sub_y = vqrdmulhq_lane_s16(vshlq_n_s16(cr_128, 1), consts, 2);
     /* Compute B-Y: 1.77200 * (Cb - 128) */
     int16x8_t b_sub_y = vqrdmulhq_lane_s16(vshlq_n_s16(cb_128, 1), consts, 3);
+#ifdef MERGED_PACKED
+    merged_delta lo = merged_low(r_sub_y, g_sub_y, b_sub_y);
+    merged_delta hi = merged_high(r_sub_y, g_sub_y, b_sub_y);
+
+    merged_store8(outptr, vget_low_u8(y), lo, order);
+    merged_store8(outptr + 32, vget_high_u8(y), hi, order);
+#else
     /* Add the chroma-derived values (G-Y, R-Y, and B-Y) to both the "even" and
      * "odd" Y component values.  This effectively upsamples the chroma
      * components horizontally.
@@ -146,6 +176,7 @@ jsimd_h2v1_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
     rgb.val[RGB_BLUE] = vcombine_u8(b.val[0], b.val[1]);
     /* Store RGB pixel data to memory. */
     vst3q_u8(outptr, rgb);
+#endif
 #endif
 
     /* Increment pointers. */
@@ -361,14 +392,22 @@ jsimd_h2v2_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
   outptr0 = output_buf[0];
   outptr1 = output_buf[1];
 
+#ifdef MERGED_PACKED
+  const uint8x16_t order = MERGED_ORDER;
+#endif
   int cols_remaining = output_width;
   for (; cols_remaining >= 16; cols_remaining -= 16) {
+#ifdef MERGED_EXPAND
+    uint8x16_t y0 = vld1q_u8(inptr0_0);
+    uint8x16_t y1 = vld1q_u8(inptr0_1);
+#else
     /* For each row, de-interleave Y component values into two separate
      * vectors, one containing the component values with even-numbered indices
      * and one containing the component values with odd-numbered indices.
      */
     uint8x8x2_t y0 = vld2_u8(inptr0_0);
     uint8x8x2_t y1 = vld2_u8(inptr0_1);
+#endif
     uint8x8_t cb = vld1_u8(inptr1);
     uint8x8_t cr = vld1_u8(inptr2);
     /* Subtract 128 from Cb and Cr. */
@@ -388,6 +427,30 @@ jsimd_h2v2_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
     int16x8_t r_sub_y = vqrdmulhq_lane_s16(vshlq_n_s16(cr_128, 1), consts, 2);
     /* Compute B-Y: 1.77200 * (Cb - 128) */
     int16x8_t b_sub_y = vqrdmulhq_lane_s16(vshlq_n_s16(cb_128, 1), consts, 3);
+#ifdef MERGED_EXPAND
+    merged_delta lo = merged_low(r_sub_y, g_sub_y, b_sub_y);
+    merged_delta hi = merged_high(r_sub_y, g_sub_y, b_sub_y);
+
+#ifdef RGB_ALPHA
+    merged_store8(outptr0, vget_low_u8(y0), lo, order);
+    merged_store8(outptr0 + 32, vget_high_u8(y0), hi, order);
+    merged_store8(outptr1, vget_low_u8(y1), lo, order);
+    merged_store8(outptr1 + 32, vget_high_u8(y1), hi, order);
+#else
+    uint8x16x3_t rgb0;
+
+    rgb0.val[RGB_RED] = merged_channel(lo.r, hi.r, y0);
+    rgb0.val[RGB_GREEN] = merged_channel(lo.g, hi.g, y0);
+    rgb0.val[RGB_BLUE] = merged_channel(lo.b, hi.b, y0);
+    vst3q_u8(outptr0, rgb0);
+    uint8x16x3_t rgb1;
+
+    rgb1.val[RGB_RED] = merged_channel(lo.r, hi.r, y1);
+    rgb1.val[RGB_GREEN] = merged_channel(lo.g, hi.g, y1);
+    rgb1.val[RGB_BLUE] = merged_channel(lo.b, hi.b, y1);
+    vst3q_u8(outptr1, rgb1);
+#endif
+#else
     /* For each row, add the chroma-derived values (G-Y, R-Y, and B-Y) to both
      * the "even" and "odd" Y component values.  This effectively upsamples the
      * chroma components both horizontally and vertically.
@@ -463,6 +526,7 @@ jsimd_h2v2_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
     /* Store RGB pixel data to memory. */
     vst3q_u8(outptr0, rgb0);
     vst3q_u8(outptr1, rgb1);
+#endif
 #endif
 
     /* Increment pointers. */
@@ -721,3 +785,7 @@ jsimd_h2v2_merged_upsample_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
 #endif
   }
 }
+
+#undef MERGED_ORDER
+#undef MERGED_PACKED
+#undef MERGED_EXPAND

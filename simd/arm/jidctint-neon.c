@@ -223,6 +223,21 @@ jsimd_idct_islow_neon(void *dct_table, JCOEFPTR coef_block,
 
     if (left_ac_bitmap == 0) {
       int16x4_t dcval = vshl_n_s16(vmul_s16(row0, quant_row0), PASS1_BITS);
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+      /* Fork: when only DC survives, the second pass is a constant fill. */
+      int16x4_t other = vset_lane_s16(0, row0, 0);
+
+      for (int i = 0; i < 8; i++)
+        other = vorr_s16(other, vld1_s16(coef_block + i * DCTSIZE + 4));
+      if (vget_lane_u64(vreinterpret_u64_s16(other), 0) == 0) {
+        int v = (vget_lane_s16(dcval, 0) + 16) >> 5;
+        uint8_t pixel = v < -128 ? 0 : v > 127 ? 255 : v + 128;
+
+        for (int i = 0; i < 8; i++)
+          memset(output_buf[i] + output_col, pixel, 8);
+        return;
+      }
+#endif
       int16x4x4_t quadrant = { { dcval, dcval, dcval, dcval } };
       /* Store 4x4 blocks to workspace, transposing in the process. */
       vst4_s16(workspace_l, quadrant);

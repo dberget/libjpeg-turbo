@@ -90,6 +90,18 @@ jsimd_idct_ifast_neon(void *dct_table, JCOEFPTR coef_block,
   const int16x4_t consts = vld1_s16(jsimd_idct_ifast_neon_consts);
 
   if (left_ac_bitmap == 0 && right_ac_bitmap == 0) {
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+    /* Fork: when only DC survives, the second pass is a constant fill. */
+    if (vmaxvq_u16(vreinterpretq_u16_s16(vsetq_lane_s16(0, row0, 0))) == 0) {
+      int dc = vgetq_lane_s16(row0, 0);
+      int v = dc >> 5;
+      uint8_t pixel = v < -128 ? 0 : v > 127 ? 255 : v + 128;
+
+      for (int i = 0; i < 8; i++)
+        memset(output_buf[i] + output_col, pixel, 8);
+      return;
+    }
+#endif
     /* All AC coefficients are zero.
      * Compute DC values and duplicate into vectors.
      */

@@ -39,11 +39,10 @@ ALIGN(16) static const int16_t jsimd_ycc_rgb_convert_neon_consts[] = {
 
 
 #if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
-/* Eight pixels in two tables.  The first holds R then B, the second
- * holds opaque alpha then G.  TBL2 can emit any four-byte layout.
- */
-static INLINE uint8x16x2_t
-ycc_rgbx8(uint8x8_t y, uint8x8_t cb, uint8x8_t cr)
+/* Fork: share the unrounded channels between RGB565 and byte outputs. */
+static INLINE void
+ycc_channels8(uint8x8_t y, uint8x8_t cb, uint8x8_t cr, int16x8_t *r,
+              int16x8_t *g64, int16x8_t *b)
 {
   /* With b = Cb - 128 and r = Cr - 128, use 91880*r and 116130*b
    * divided by 65536.  91880 and 91881 round identically for all r.
@@ -63,12 +62,42 @@ ycc_rgbx8(uint8x8_t y, uint8x8_t cb, uint8x8_t cr)
   uint16x8_t t = vmlal_u8(vdupq_n_u16((uint16_t)-31744), cb, vdup_n_u8(36));
   uint16x8_t h = vmlal_u8(vdupq_n_u16((uint16_t)-10720), y, vdup_n_u8(64));
   int16x8_t green;
-  uint8x16x2_t table;
 
   t = vmlal_u8(t, cr, vdup_n_u8(212));
   h = vmlal_u8(h, cr, vdup_n_u8(84));
   green = vaddq_s16(vreinterpretq_s16_u16(h),
                     vqdmulhq_n_s16(vreinterpretq_s16_u16(t), -20048));
+  *r = red;
+  *g64 = green;
+  *b = blue;
+}
+
+
+static INLINE uint16x8_t
+ycc_565(uint8x8_t y, uint8x8_t cb, uint8x8_t cr)
+{
+  int16x8_t red, green, blue;
+  uint16x8_t packed;
+
+  /* Fork: green already includes rounding and six fractional bits.
+   * SRI keeps only its top six bits, so a shift by two suffices.
+   */
+  ycc_channels8(y, cb, cr, &red, &green, &blue);
+  packed = vsriq_n_u16(vqshluq_n_s16(red, 8), vqshluq_n_s16(green, 2), 5);
+  return vsriq_n_u16(packed, vqshluq_n_s16(blue, 8), 11);
+}
+
+
+/* Eight pixels in two tables.  The first holds R then B, the second
+ * holds opaque alpha then G.  TBL2 can emit any four-byte layout.
+ */
+static INLINE uint8x16x2_t
+ycc_rgbx8(uint8x8_t y, uint8x8_t cb, uint8x8_t cr)
+{
+  int16x8_t red, green, blue;
+  uint8x16x2_t table;
+
+  ycc_channels8(y, cb, cr, &red, &green, &blue);
   table.val[0] = vqmovun_high_s16(vqmovun_s16(red), blue);
   table.val[1] = vqshrun_high_n_s16(vdup_n_u8(255), green, 6);
   return table;

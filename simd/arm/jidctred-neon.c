@@ -150,11 +150,21 @@ jsimd_idct_2x2_neon(void *dct_table, JCOEFPTR coef_block,
   /* Narrow to 8-bit and convert to unsigned. */
   uint8x8_t output_u8 = vqmovun_s16(output_s16);
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+  /* Fork: pair the two columns before storing each short row. */
+  const uint8x8_t order = { 0, 4, 1, 5, 0, 0, 0, 0 };
+  uint16x4_t pairs = vreinterpret_u16_u8(vtbl1_u8(output_u8, order));
+  uint16_t top = vget_lane_u16(pairs, 0), bottom = vget_lane_u16(pairs, 1);
+
+  memcpy(output_buf[0] + output_col, &top, 2);
+  memcpy(output_buf[1] + output_col, &bottom, 2);
+#else
   /* Store 2x2 block to memory. */
   vst1_lane_u8(output_buf[0] + output_col, output_u8, 0);
   vst1_lane_u8(output_buf[1] + output_col, output_u8, 1);
   vst1_lane_u8(output_buf[0] + output_col + 1, output_u8, 4);
   vst1_lane_u8(output_buf[1] + output_col + 1, output_u8, 5);
+#endif
 }
 
 
@@ -228,6 +238,18 @@ jsimd_idct_4x4_neon(void *dct_table, JCOEFPTR coef_block,
 #endif
 
   if (left_ac_bitmap == 0 && right_ac_bitmap == 0) {
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+    /* Fork: when only DC survives, the second pass is a constant fill. */
+    if (vmaxvq_u16(vreinterpretq_u16_s16(vsetq_lane_s16(0, row0, 0))) == 0) {
+      int dc = vgetq_lane_s16(row0, 0);
+      int v = ((int16_t)(dc * 4) + 16) >> 5;
+      uint8_t pixel = v < -128 ? 0 : v > 127 ? 255 : v + 128;
+
+      for (int i = 0; i < 4; i++)
+        memset(output_buf[i] + output_col, pixel, 4);
+      return;
+    }
+#endif
     /* All AC coefficients are zero.
      * Compute DC values and duplicate into row vectors 0, 1, 2, and 3.
      */

@@ -26,6 +26,48 @@
 #include "neon-compat.h"
 
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+/* Fork: adapt Ouro's aclowhigh permutation.  The low and high byte
+ * planes each fit one four-register table.  An out-of-range lookup
+ * clears every unused lane, including the sign of the last lane.
+ */
+static INLINE void
+gather_ac(const JCOEF *block, int start, int16x8_t rows[8])
+{
+  static const uint8_t order[2][64] = {
+    {
+      1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12,
+      19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35,
+      42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58,
+      59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63, 255,
+    },
+    {
+      3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48,
+      41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50,
+      43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31,
+      39, 46, 53, 60, 61, 54, 47, 55, 62, 63, 255, 255, 255, 255, 255, 255,
+    },
+  };
+  uint8x16x4_t lo, hi;
+  int i;
+
+  for (i = 0; i < 4; i++) {
+    uint8x16x2_t bytes = vld2q_u8((const uint8_t *)(block + 16 * i));
+
+    lo.val[i] = bytes.val[0];
+    hi.val[i] = bytes.val[1];
+  }
+  for (i = 0; i < 4; i++) {
+    uint8x16_t idx = vld1q_u8(order[start == 6] + 16 * i);
+    uint8x16_t l = vqtbl4q_u8(lo, idx);
+    uint8x16_t h = vqtbl4q_u8(hi, idx);
+
+    rows[2 * i] = vreinterpretq_s16_u8(vzip1q_u8(l, h));
+    rows[2 * i + 1] = vreinterpretq_s16_u8(vzip2q_u8(l, h));
+  }
+}
+#endif
+
 /* Data preparation for encode_mcu_AC_first().
  *
  * The equivalent scalar C function (encode_mcu_AC_first_prepare()) can be
@@ -43,6 +85,24 @@ jsimd_encode_mcu_AC_first_prepare_neon(const JCOEF *block,
 
   /* Rows of coefficients to zero (since they haven't been processed) */
   int i, rows_to_zero = 8;
+
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+  if ((Sl == 63 && jpeg_natural_order_start == jpeg_natural_order + 1) ||
+      (Sl == 58 && jpeg_natural_order_start == jpeg_natural_order + 6)) {
+    int16x8_t rows[8];
+
+    gather_ac(block, 64 - Sl, rows);
+    for (i = 0; i < 8; i++) {
+      uint16x8_t sign = vreinterpretq_u16_s16(vshrq_n_s16(rows[i], 15));
+      uint16x8_t mag = vreinterpretq_u16_s16(vabsq_s16(rows[i]));
+
+      mag = vshlq_u16(mag, vdupq_n_s16(-Al));
+      vst1q_u16(values + 8 * i, mag);
+      vst1q_u16(diff_values_ptr + 8 * i, veorq_u16(mag, sign));
+    }
+    goto bitmap_ready;
+  }
+#endif
 
   for (i = 0; i < Sl / 16; i++) {
     int16x8_t coefs1 = vld1q_dup_s16(block + jpeg_natural_order_start[0]);
@@ -203,6 +263,10 @@ jsimd_encode_mcu_AC_first_prepare_neon(const JCOEF *block,
     diff_values_ptr += 8;
   }
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+bitmap_ready:
+  ;
+#endif
   /* Construct zerobits bitmap.  A set bit means that the corresponding
    * coefficient != 0.
    */
@@ -285,6 +349,25 @@ jsimd_encode_mcu_AC_refine_prepare_neon(const JCOEF *block,
 
   /* Rows of coefficients to zero (since they haven't been processed) */
   int i, rows_to_zero = 8;
+
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+  if ((Sl == 63 && jpeg_natural_order_start == jpeg_natural_order + 1) ||
+      (Sl == 58 && jpeg_natural_order_start == jpeg_natural_order + 6)) {
+    int16x8_t rows[8];
+
+    gather_ac(block, 64 - Sl, rows);
+    for (i = 0; i < 8; i++) {
+      uint16x8_t sign = vreinterpretq_u16_s16(vshrq_n_s16(rows[i], 15));
+      uint16x8_t mag = vreinterpretq_u16_s16(vabsq_s16(rows[i]));
+
+      mag = vshlq_u16(mag, vdupq_n_s16(-Al));
+      vst1q_u16(absvalues + 8 * i, mag);
+      vst1_u8(coef_sign_bits + 8 * i, vmovn_u16(sign));
+      vst1_u8(coef_eq1_bits + 8 * i, vmovn_u16(vceqq_u16(mag, vdupq_n_u16(1))));
+    }
+    goto bitmap_ready;
+  }
+#endif
 
   for (i = 0; i < Sl / 16; i++) {
     int16x8_t coefs1 = vld1q_dup_s16(block + jpeg_natural_order_start[0]);
@@ -467,6 +550,10 @@ jsimd_encode_mcu_AC_refine_prepare_neon(const JCOEF *block,
     eq1_bits_ptr += 8;
   }
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+bitmap_ready:
+  ;
+#endif
   /* Construct zerobits bitmap. */
   uint16x8_t abs_row0 = vld1q_u16(absvalues + 0 * DCTSIZE);
   uint16x8_t abs_row1 = vld1q_u16(absvalues + 1 * DCTSIZE);
