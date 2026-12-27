@@ -101,3 +101,24 @@ Both static Release configurations passed CTest on this machine, with
 212/212 tests without TurboJPEG and 332/332 with TurboJPEG enabled.
 The four-byte converter also matched scalar RGBX and upstream across
 all 16,777,216 YCbCr triples and passed 8,193 guard-page width checks.
+
+## Complete RGBX decoding
+
+One additional run with the pipeline build and upstream loaded first
+showed a median throughput change of +0.84% across 12 cases. All outputs
+matched. The 10th to 90th percentile range crossed parity in every case.
+These small differences should be treated as tentative.
+
+| Input | 4:2:0 Q75 | 4:2:0 Q95 | 4:4:4 Q75 | 4:4:4 Q95 |
+|---|---:|---:|---:|---:|
+| testorig 227×149 | +1.44% | +1.44% | +0.55% | +0.56% |
+| Tiled testorig 1080p | +1.57% | +1.73% | +0.54% | +1.12% |
+| Synthetic 1080p | +1.32% | +0.51% | +0.55% | −0.17% |
+
+Both libraries decoded the same JPEG in memory with default fancy
+upsampling. Each measurement includes decoder setup and destruction.
+Each cell shows the median paired change in throughput, alternating
+execution order after four warmups. The small input used eight decodes
+per timing. The others used one. We kept 51 performance-core pairs per
+case except tiled Q95 4:2:0 (9) and tiled Q75 4:4:4 (21). The run resumed
+at the latter case after only two eligible pairs in the first attempt.
