@@ -53,6 +53,93 @@
 #undef RGB_PIXELSIZE
 #undef jsimd_rgb_gray_convert_neon
 
+/* Fork-specific RGBX/RGBA path.  Only use UDOT if the compiler target
+ * guarantees it.  Baseline AArch64 builds retain the generic Neon routine.
+ */
+#if defined(__AARCH64EL__) && defined(__ARM_FEATURE_DOTPROD) && \
+    !defined(WITH_SIMDE)
+
+/* The JPEG coefficients are 0x4c8b, 0x9646, 0x1d2f.  In each 32-bit
+ * lane, dot the four input bytes with their low and high digits separately.
+ * X has zero weight.  The bias of 128 in hi represents 32768 before the
+ * shift.  hi + (lo >> 8) is at most 65408, so byte 1 is the exact result.
+ */
+static INLINE uint32x4_t
+rgbx_gray4(const uint8_t *src)
+{
+  uint8x16_t rgbx = vld1q_u8(src);
+  uint8x16_t low = vreinterpretq_u8_u32(vdupq_n_u32(0x002f468b));
+  uint8x16_t high = vreinterpretq_u8_u32(vdupq_n_u32(0x001d964c));
+  uint32x4_t lo = vdotq_u32(vdupq_n_u32(0), rgbx, low);
+  uint32x4_t hi = vdotq_u32(vdupq_n_u32(128), rgbx, high);
+
+  return vsraq_n_u32(hi, lo, 8);
+}
+
+static INLINE uint16x8_t
+rgbx_gray8(const uint8_t *src)
+{
+  return vuzp1q_u16(vreinterpretq_u16_u32(rgbx_gray4(src)),
+                    vreinterpretq_u16_u32(rgbx_gray4(src + 16)));
+}
+
+static INLINE void
+rgbx_gray16(const uint8_t *src, uint8_t *dst)
+{
+  vst1q_u8(dst, vuzp2q_u8(vreinterpretq_u8_u16(rgbx_gray8(src)),
+                          vreinterpretq_u8_u16(rgbx_gray8(src + 32))));
+}
+
+HIDDEN void
+jsimd_extrgbx_gray_convert_neon(JDIMENSION image_width, JSAMPARRAY input_buf,
+                               JSAMPIMAGE output_buf, JDIMENSION output_row,
+                               int num_rows)
+{
+  size_t width = image_width;
+
+  while (num_rows-- > 0) {
+    const uint8_t *src = *input_buf++;
+    uint8_t *dst = output_buf[0][output_row++];
+
+    /* An overlapping final group stays inside both rows and produces
+     * identical bytes wherever it meets the preceding group.
+     */
+    if (width >= 16) {
+      size_t i = 0;
+
+      for (; i + 64 <= width; i += 64) {
+        for (size_t j = 0; j < 64; j += 16)
+          rgbx_gray16(src + 4 * (i + j), dst + i + j);
+      }
+      if (i == width)
+        continue;
+      for (; i < width - 16; i += 16)
+        rgbx_gray16(src + 4 * i, dst + i);
+      rgbx_gray16(src + 4 * (width - 16), dst + width - 16);
+    } else if (width >= 8) {
+      const uint8_t *last = src + 4 * (width - 8);
+      uint8x16_t y = vuzp2q_u8(vreinterpretq_u8_u16(rgbx_gray8(src)),
+                               vreinterpretq_u8_u16(rgbx_gray8(last)));
+
+      vst1_u8(dst, vget_low_u8(y));
+      vst1_u8(dst + width - 8, vget_high_u8(y));
+    } else if (width >= 4) {
+      const uint8_t *last = src + 4 * (width - 4);
+      uint16x8_t v = vuzp1q_u16(vreinterpretq_u16_u32(rgbx_gray4(src)),
+                                vreinterpretq_u16_u32(rgbx_gray4(last)));
+      uint8x8_t y = vshrn_n_u16(v, 8);
+
+      memcpy(dst, &y, 4);
+      memcpy(dst + width - 4, (const uint8_t *)&y + 4, 4);
+    } else {
+      for (size_t i = 0; i < width; i++, src += 4)
+        dst[i] = (F_0_298 * src[0] + F_0_587 * src[1] + F_0_113 * src[2] +
+                  32768) >> 16;
+    }
+  }
+}
+
+#else
 #define RGB_RED  EXT_RGBX_RED
 #define RGB_GREEN  EXT_RGBX_GREEN
 #define RGB_BLUE  EXT_RGBX_BLUE
@@ -64,6 +151,7 @@
 #undef RGB_BLUE
 #undef RGB_PIXELSIZE
 #undef jsimd_rgb_gray_convert_neon
+#endif
 
 #define RGB_RED  EXT_BGR_RED
 #define RGB_GREEN  EXT_BGR_GREEN
