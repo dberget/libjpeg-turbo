@@ -75,6 +75,15 @@ jsimd_rgb_ycc_convert_neon(JDIMENSION image_width, JSAMPARRAY input_buf,
 #else
       uint8x16x3_t input_pixels = vld3q_u8(inptr);
 #endif
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+      /* Fork: use the same exact 16-bit identities for every byte order. */
+      uint8x16x3_t out = rgbx_ycc16(input_pixels.val[RGB_RED],
+                                    input_pixels.val[RGB_GREEN],
+                                    input_pixels.val[RGB_BLUE]);
+      vst1q_u8(outptr0, out.val[0]);
+      vst1q_u8(outptr1, out.val[1]);
+      vst1q_u8(outptr2, out.val[2]);
+#else
       uint16x8_t r_l = vmovl_u8(vget_low_u8(input_pixels.val[RGB_RED]));
       uint16x8_t g_l = vmovl_u8(vget_low_u8(input_pixels.val[RGB_GREEN]));
       uint16x8_t b_l = vmovl_u8(vget_low_u8(input_pixels.val[RGB_BLUE]));
@@ -153,6 +162,7 @@ jsimd_rgb_ycc_convert_neon(JDIMENSION image_width, JSAMPARRAY input_buf,
       vst1q_u8(outptr0, vcombine_u8(vmovn_u16(y_l), vmovn_u16(y_h)));
       vst1q_u8(outptr1, vcombine_u8(vmovn_u16(cb_l), vmovn_u16(cb_h)));
       vst1q_u8(outptr2, vcombine_u8(vmovn_u16(cr_l), vmovn_u16(cr_h)));
+#endif
 
       /* Increment pointers. */
       inptr += (16 * RGB_PIXELSIZE);

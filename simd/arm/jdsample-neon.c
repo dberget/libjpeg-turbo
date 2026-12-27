@@ -59,6 +59,44 @@ jsimd_h2v1_fancy_upsample_neon(int max_v_samp_factor,
   JSAMPROW inptr, outptr;
   int inrow;
   unsigned colctr;
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+  /* Fork: the two nested averages implement (3*x + y + 2) >> 2 and
+   * (3*y + x + 1) >> 2 without widening.  Handle both
+   * endpoints separately and overlap the last group inside the row.
+   */
+  for (inrow = 0; inrow < max_v_samp_factor; inrow++) {
+    inptr = input_data[inrow];
+    outptr = output_data[inrow];
+    if (downsampled_width == 0)
+      continue;
+    outptr[0] = inptr[0];
+    colctr = 0;
+    if (downsampled_width > 16) {
+      unsigned last = downsampled_width - 17;
+
+      for (;;) {
+        uint8x16_t x = vld1q_u8(inptr + colctr);
+        uint8x16_t y = vld1q_u8(inptr + colctr + 1);
+        uint8x16_t a = vrhaddq_u8(x, vhaddq_u8(x, y));
+        uint8x16_t b = vhaddq_u8(y, vrhaddq_u8(x, y));
+
+        vst1q_u8(outptr + 2 * colctr + 1, vzip1q_u8(a, b));
+        vst1q_u8(outptr + 2 * colctr + 17, vzip2q_u8(a, b));
+        if (colctr == last)
+          break;
+        colctr = colctr + 16 < last ? colctr + 16 : last;
+      }
+      colctr = downsampled_width - 1;
+    }
+    for (; colctr + 1 < downsampled_width; colctr++) {
+      int x = inptr[colctr], y = inptr[colctr + 1];
+
+      outptr[2 * colctr + 1] = (3 * x + y + 2) >> 2;
+      outptr[2 * colctr + 2] = (3 * y + x + 1) >> 2;
+    }
+    outptr[2 * downsampled_width - 1] = inptr[downsampled_width - 1];
+  }
+#else
   /* Set up constants. */
   const uint16x8_t one_u16 = vdupq_n_u16(1);
   const uint8x8_t three_u8 = vdup_n_u8(3);
@@ -148,6 +186,7 @@ jsimd_h2v1_fancy_upsample_neon(int max_v_samp_factor,
     outptr[2 * downsampled_width - 1] =
       GETJSAMPLE(inptr[downsampled_width - 1]);
   }
+#endif
 }
 
 
@@ -300,9 +339,16 @@ jsimd_h2v2_fancy_upsample_neon(int max_v_samp_factor,
      * a slow scalar tail case for the last (downsampled_width % 16) samples.
      * See "Creation of 2-D sample arrays" in jmemmgr.c for more details.
      */
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+    /* Fork: reuse column 15, then carry the last column of each group.
+     * The next iteration only needs one new load from each input row.
+     */
+    uint16x8_t prev0 = s0colsum0_h, prev1 = s0colsum1_h;
+#endif
     for (colctr = 16; colctr < downsampled_width; colctr += 16) {
       /* Step 1: Blend samples vertically in columns s0 and s1. */
 
+#if SIMD_ARCHITECTURE != ARM64 || defined(WITH_SIMDE)
       /* Load and compute s0colsum0 and s0colsum1. */
       s0A = vld1q_u8(inptr0 + colctr - 1);
       s0B = vld1q_u8(inptr1 + colctr - 1);
@@ -315,6 +361,7 @@ jsimd_h2v2_fancy_upsample_neon(int max_v_samp_factor,
                              three_u8);
       s0colsum1_h = vmlal_u8(vmovl_u8(vget_high_u8(s0C)), vget_high_u8(s0B),
                              three_u8);
+#endif
       /* Load and compute s1colsum0 and s1colsum1. */
       s1A = vld1q_u8(inptr0 + colctr);
       s1B = vld1q_u8(inptr1 + colctr);
@@ -328,6 +375,14 @@ jsimd_h2v2_fancy_upsample_neon(int max_v_samp_factor,
       s1colsum1_h = vmlal_u8(vmovl_u8(vget_high_u8(s1C)), vget_high_u8(s1B),
                              three_u8);
 
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+      s0colsum0_l = vextq_u16(prev0, s1colsum0_l, 7);
+      s0colsum0_h = vextq_u16(s1colsum0_l, s1colsum0_h, 7);
+      s0colsum1_l = vextq_u16(prev1, s1colsum1_l, 7);
+      s0colsum1_h = vextq_u16(s1colsum1_l, s1colsum1_h, 7);
+      prev0 = s1colsum0_h;
+      prev1 = s1colsum1_h;
+#endif
       /* Step 2: Blend the already-blended columns. */
 
       output0_c1_l = vmlaq_u16(s1colsum0_l, s0colsum0_l, three_u16);
@@ -411,9 +466,11 @@ jsimd_h1v2_fancy_upsample_neon(int max_v_samp_factor,
   JSAMPROW inptr0, inptr1, inptr2, outptr0, outptr1;
   int inrow, outrow;
   unsigned colctr;
+#if SIMD_ARCHITECTURE != ARM64 || defined(WITH_SIMDE)
   /* Set up constants. */
   const uint16x8_t one_u16 = vdupq_n_u16(1);
   const uint8x8_t three_u8 = vdup_n_u8(3);
+#endif
 
   inrow = outrow = 0;
   while (outrow < max_v_samp_factor) {
@@ -437,6 +494,11 @@ jsimd_h1v2_fancy_upsample_neon(int max_v_samp_factor,
       uint8x16_t sA = vld1q_u8(inptr0 + colctr);
       uint8x16_t sB = vld1q_u8(inptr1 + colctr);
       uint8x16_t sC = vld1q_u8(inptr2 + colctr);
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+      /* Fork: use opposite rounding orders for the two vertical phases. */
+      uint8x16_t output_components0 = vhaddq_u8(sB, vrhaddq_u8(sB, sA));
+      uint8x16_t output_components1 = vrhaddq_u8(sB, vhaddq_u8(sB, sC));
+#else
       /* Blend samples vertically. */
       uint16x8_t colsum0_l = vmlal_u8(vmovl_u8(vget_low_u8(sA)),
                                       vget_low_u8(sB), three_u8);
@@ -454,6 +516,7 @@ jsimd_h1v2_fancy_upsample_neon(int max_v_samp_factor,
                                                   vshrn_n_u16(colsum0_h, 2));
       uint8x16_t output_components1 = vcombine_u8(vrshrn_n_u16(colsum1_l, 2),
                                                   vrshrn_n_u16(colsum1_h, 2));
+#endif
       /* Store component values to memory. */
       vst1q_u8(outptr0 + colctr, output_components0);
       vst1q_u8(outptr1 + colctr, output_components1);
@@ -492,6 +555,13 @@ jsimd_h2v1_upsample_neon(int max_v_samp_factor, JDIMENSION output_width,
     outptr = output_data[inrow];
     for (colctr = 0; 2 * colctr < output_width; colctr += 16) {
       uint8x16_t samples = vld1q_u8(inptr + colctr);
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+      /* Fork: duplicate in registers, then store contiguous vectors. */
+      uint8x16_t lo = vzip1q_u8(samples, samples);
+      uint8x16_t hi = vzip2q_u8(samples, samples);
+      vst1q_u8(outptr + 2 * colctr, lo);
+      vst1q_u8(outptr + 2 * colctr + 16, hi);
+#else
       /* Duplicate the samples.  The store operation below interleaves them so
        * that adjacent component values take on the same sample value, per
        * above.
@@ -503,6 +573,7 @@ jsimd_h2v1_upsample_neon(int max_v_samp_factor, JDIMENSION output_width,
        * "Creation of 2-D sample arrays" in jmemmgr.c for details.
        */
       vst2q_u8(outptr + 2 * colctr, output_components);
+#endif
     }
   }
 }
@@ -546,6 +617,15 @@ jsimd_h2v2_upsample_neon(int max_v_samp_factor, JDIMENSION output_width,
 
     for (colctr = 0; 2 * colctr < output_width; colctr += 16) {
       uint8x16_t samples = vld1q_u8(inptr + colctr);
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+      /* Fork: duplicate in registers, then store contiguous vectors. */
+      uint8x16_t lo = vzip1q_u8(samples, samples);
+      uint8x16_t hi = vzip2q_u8(samples, samples);
+      vst1q_u8(outptr0 + 2 * colctr, lo);
+      vst1q_u8(outptr0 + 2 * colctr + 16, hi);
+      vst1q_u8(outptr1 + 2 * colctr, lo);
+      vst1q_u8(outptr1 + 2 * colctr + 16, hi);
+#else
       /* Duplicate the samples.  The store operation below interleaves them so
        * that adjacent component values take on the same sample value, per
        * above.
@@ -558,6 +638,7 @@ jsimd_h2v2_upsample_neon(int max_v_samp_factor, JDIMENSION output_width,
        */
       vst2q_u8(outptr0 + 2 * colctr, output_components);
       vst2q_u8(outptr1 + 2 * colctr, output_components);
+#endif
     }
   }
 }

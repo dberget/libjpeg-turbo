@@ -73,6 +73,21 @@ jsimd_ycc_rgb_convert_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
       uint8x16_t y  = vld1q_u8(inptr0);
       uint8x16_t cb = vld1q_u8(inptr1);
       uint8x16_t cr = vld1q_u8(inptr2);
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE) && \
+    RGB_PIXELSIZE == 3 && RGB_GREEN == 1
+      /* Fork: select packed triples directly from the paired tables. */
+#if RGB_RED == 0
+      const uint8x16_t first = { 0,24,8, 1,25,9, 2,26,10, 3,27,11, 4,28,12, 5 };
+      const uint8x8_t last = { 29,13, 6,30,14, 7,31,15 };
+#else
+      const uint8x16_t first = { 8,24,0, 9,25,1, 10,26,2, 11,27,3, 12,28,4, 13 };
+      const uint8x8_t last = { 29,5, 14,30,6, 15,31,7 };
+#endif
+      ycc_store3(vget_low_u8(y), vget_low_u8(cb), vget_low_u8(cr), outptr,
+                 first, last);
+      ycc_store3(vget_high_u8(y), vget_high_u8(cb), vget_high_u8(cr),
+                 outptr + 24, first, last);
+#else
       /* Subtract 128 from Cb and Cr. */
       int16x8_t cr_128_l =
         vreinterpretq_s16_u16(vaddw_u8(vreinterpretq_u16_s16(neg_128),
@@ -165,6 +180,7 @@ jsimd_ycc_rgb_convert_neon(JDIMENSION output_width, JSAMPIMAGE input_buf,
       /* Store RGB pixel data to memory. */
       vst1q_u16((uint16_t *)outptr, rgb565_l);
       vst1q_u16(((uint16_t *)outptr) + 8, rgb565_h);
+#endif
 #endif
 
       /* Increment pointers. */

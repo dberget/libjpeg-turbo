@@ -88,7 +88,17 @@ jsimd_h2v1_downsample_neon(JDIMENSION image_width, int max_v_samp_factor,
     inptr = input_data[outrow];
 
     /* Downsample all but the last DCT block of components. */
-    for (i = 0; i < width_in_blocks - 1; i++) {
+    i = 0;
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+    /* Fork: narrow two blocks together and leave the edge block below. */
+    for (; i + 2 < width_in_blocks; i += 2) {
+      uint16x8_t lo = vpadalq_u8(bias, vld1q_u8(inptr + i * 16));
+      uint16x8_t hi = vpadalq_u8(bias, vld1q_u8(inptr + i * 16 + 16));
+
+      vst1q_u8(outptr + i * 8, vshrn_high_n_u16(vshrn_n_u16(lo, 1), hi, 1));
+    }
+#endif
+    for (; i < width_in_blocks - 1; i++) {
       uint8x16_t components = vld1q_u8(inptr + i * 2 * DCTSIZE);
       /* Add adjacent component values, widen to 16-bit, and add bias. */
       uint16x8_t samples_u16 = vpadalq_u8(bias, components);
@@ -146,7 +156,19 @@ jsimd_h2v2_downsample_neon(JDIMENSION image_width, int max_v_samp_factor,
     inptr1 = input_data[outrow + 1];
 
     /* Downsample all but the last DCT block of components. */
-    for (i = 0; i < width_in_blocks - 1; i++) {
+    i = 0;
+#if SIMD_ARCHITECTURE == ARM64 && !defined(WITH_SIMDE)
+    /* Fork: narrow two blocks together and leave the edge block below. */
+    for (; i + 2 < width_in_blocks; i += 2) {
+      uint16x8_t lo = vpadalq_u8(bias, vld1q_u8(inptr0 + i * 16));
+      uint16x8_t hi = vpadalq_u8(bias, vld1q_u8(inptr0 + i * 16 + 16));
+
+      lo = vpadalq_u8(lo, vld1q_u8(inptr1 + i * 16));
+      hi = vpadalq_u8(hi, vld1q_u8(inptr1 + i * 16 + 16));
+      vst1q_u8(outptr + i * 8, vshrn_high_n_u16(vshrn_n_u16(lo, 2), hi, 2));
+    }
+#endif
+    for (; i < width_in_blocks - 1; i++) {
       uint8x16_t components_r0 = vld1q_u8(inptr0 + i * 2 * DCTSIZE);
       uint8x16_t components_r1 = vld1q_u8(inptr1 + i * 2 * DCTSIZE);
       /* Add adjacent component values in row 0, widen to 16-bit, and add

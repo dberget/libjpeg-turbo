@@ -33,6 +33,25 @@
 #define F_0_113  7471
 
 
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+#include "rgb-luma.h"
+
+static INLINE uint8x16_t
+rgb_luma16(uint8x16_t red, uint8x16_t green, uint8x16_t blue)
+{
+  uint8x8_t g = vget_low_u8(green);
+  int16x8_t u0 = vreinterpretq_s16_u16(vsubl_u8(vget_low_u8(red), g));
+  int16x8_t u1 = vreinterpretq_s16_u16(vsubl_high_u8(red, green));
+  int16x8_t v0 = vreinterpretq_s16_u16(vsubl_u8(vget_low_u8(blue), g));
+  int16x8_t v1 = vreinterpretq_s16_u16(vsubl_high_u8(blue, green));
+  int16x8_t y0 = rgbx_y_delta(u0, v0);
+  int16x8_t y1 = rgbx_y_delta(u1, v1);
+  int8x16_t dy = vrshrn_high_n_s16(vrshrn_n_s16(y0, 8), y1, 8);
+
+  return vaddq_u8(green, vreinterpretq_u8_s8(dy));
+}
+#endif
+
 /* Include inline routines for colorspace extensions. */
 
 #include "jcgryext-neon.c"

@@ -43,50 +43,8 @@ ALIGN(16) static const uint16_t jsimd_rgb_ycc_neon_consts[] = {
 };
 
 
-/* Include inline routines for colorspace extensions. */
-
-#if SIMD_ARCHITECTURE == ARM64
-#include "aarch64/jccolext-neon.c"
-#else
-#include "aarch32/jccolext-neon.c"
-#endif
-#undef RGB_RED
-#undef RGB_GREEN
-#undef RGB_BLUE
-#undef RGB_PIXELSIZE
-
-#define RGB_RED  EXT_RGB_RED
-#define RGB_GREEN  EXT_RGB_GREEN
-#define RGB_BLUE  EXT_RGB_BLUE
-#define RGB_PIXELSIZE  EXT_RGB_PIXELSIZE
-#define jsimd_rgb_ycc_convert_neon  jsimd_extrgb_ycc_convert_neon
-#if SIMD_ARCHITECTURE == ARM64
-#include "aarch64/jccolext-neon.c"
-#else
-#include "aarch32/jccolext-neon.c"
-#endif
-#undef RGB_RED
-#undef RGB_GREEN
-#undef RGB_BLUE
-#undef RGB_PIXELSIZE
-#undef jsimd_rgb_ycc_convert_neon
-
-/* Fork-specific RGBX/RGBA path.  Adapted from Ouro's rgbx-ycc loop. */
 #if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
-
-/* With u = R - G and v = B - G, the correction to G in Y is
- *   19595*u + 7471*v = 256*21*u + 241*(59*u + 31*v)
- * in units of 1/65536.  |t| <= 22950, and SQDMULH computes floor(241*t/256).
- * Rounding the result right by 8 bits gives the exact correction to G.
- */
-static INLINE int16x8_t
-rgbx_y_delta(int16x8_t u, int16x8_t v)
-{
-  int16x8_t t = vmlaq_n_s16(vmulq_n_s16(u, 59), v, 31);
-
-  return vmlaq_n_s16(vqdmulhq_n_s16(t, 30848), u, 21);
-}
-
+#include "rgb-luma.h"
 
 /* For Cb, average B with 255 - G - floor(11059*u/32768), rounding up.
  * This is exactly the standard chroma bias of (128 << 16) + 32767.
@@ -125,6 +83,39 @@ rgbx_ycc16(uint8x16_t red, uint8x16_t green, uint8x16_t blue)
   return out;
 }
 
+
+#endif
+
+/* Include inline routines for colorspace extensions. */
+
+#if SIMD_ARCHITECTURE == ARM64
+#include "aarch64/jccolext-neon.c"
+#else
+#include "aarch32/jccolext-neon.c"
+#endif
+#undef RGB_RED
+#undef RGB_GREEN
+#undef RGB_BLUE
+#undef RGB_PIXELSIZE
+
+#define RGB_RED  EXT_RGB_RED
+#define RGB_GREEN  EXT_RGB_GREEN
+#define RGB_BLUE  EXT_RGB_BLUE
+#define RGB_PIXELSIZE  EXT_RGB_PIXELSIZE
+#define jsimd_rgb_ycc_convert_neon  jsimd_extrgb_ycc_convert_neon
+#if SIMD_ARCHITECTURE == ARM64
+#include "aarch64/jccolext-neon.c"
+#else
+#include "aarch32/jccolext-neon.c"
+#endif
+#undef RGB_RED
+#undef RGB_GREEN
+#undef RGB_BLUE
+#undef RGB_PIXELSIZE
+#undef jsimd_rgb_ycc_convert_neon
+
+/* Fork-specific RGBX/RGBA path.  Adapted from Ouro's rgbx-ycc loop. */
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
 
 static INLINE void
 rgbx_ycc_block(const uint8_t *src, uint8_t *dst[3], size_t i)

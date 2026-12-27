@@ -38,29 +38,7 @@ ALIGN(16) static const int16_t jsimd_ycc_rgb_convert_neon_consts[] = {
 };
 
 
-/* Include inline routines for colorspace extensions. */
-
-#include "jdcolext-neon.c"
-#undef RGB_RED
-#undef RGB_GREEN
-#undef RGB_BLUE
-#undef RGB_PIXELSIZE
-
-#define RGB_RED  EXT_RGB_RED
-#define RGB_GREEN  EXT_RGB_GREEN
-#define RGB_BLUE  EXT_RGB_BLUE
-#define RGB_PIXELSIZE  EXT_RGB_PIXELSIZE
-#define jsimd_ycc_rgb_convert_neon  jsimd_ycc_extrgb_convert_neon
-#include "jdcolext-neon.c"
-#undef RGB_RED
-#undef RGB_GREEN
-#undef RGB_BLUE
-#undef RGB_PIXELSIZE
-#undef jsimd_ycc_rgb_convert_neon
-
-/* Fork-specific AArch64 paths from the Ouro ycc-rgbx experiment. */
 #if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
-
 /* Eight pixels in two tables.  The first holds R then B, the second
  * holds opaque alpha then G.  TBL2 can emit any four-byte layout.
  */
@@ -96,6 +74,42 @@ ycc_rgbx8(uint8x8_t y, uint8x8_t cb, uint8x8_t cr)
   return table;
 }
 
+
+/* Fork: drop the opaque byte when emitting packed RGB or BGR. */
+static INLINE void
+ycc_store3(uint8x8_t y, uint8x8_t cb, uint8x8_t cr, uint8_t *dst,
+           uint8x16_t first, uint8x8_t last)
+{
+  uint8x16x2_t table = ycc_rgbx8(y, cb, cr);
+
+  vst1q_u8(dst, vqtbl2q_u8(table, first));
+  vst1_u8(dst + 16, vqtbl2_u8(table, last));
+}
+#endif
+
+
+/* Include inline routines for colorspace extensions. */
+
+#include "jdcolext-neon.c"
+#undef RGB_RED
+#undef RGB_GREEN
+#undef RGB_BLUE
+#undef RGB_PIXELSIZE
+
+#define RGB_RED  EXT_RGB_RED
+#define RGB_GREEN  EXT_RGB_GREEN
+#define RGB_BLUE  EXT_RGB_BLUE
+#define RGB_PIXELSIZE  EXT_RGB_PIXELSIZE
+#define jsimd_ycc_rgb_convert_neon  jsimd_ycc_extrgb_convert_neon
+#include "jdcolext-neon.c"
+#undef RGB_RED
+#undef RGB_GREEN
+#undef RGB_BLUE
+#undef RGB_PIXELSIZE
+#undef jsimd_ycc_rgb_convert_neon
+
+/* Fork-specific AArch64 paths from the Ouro ycc-rgbx experiment. */
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
 
 static INLINE void
 ycc_store8(const uint8_t *y, const uint8_t *cb, const uint8_t *cr,

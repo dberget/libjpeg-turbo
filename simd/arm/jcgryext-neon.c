@@ -68,6 +68,12 @@ jsimd_rgb_gray_convert_neon(JDIMENSION image_width, JSAMPARRAY input_buf,
 #else
       uint8x16x3_t input_pixels = vld3q_u8(inptr);
 #endif
+#if SIMD_ARCHITECTURE == ARM64 && defined(__AARCH64EL__) && !defined(WITH_SIMDE)
+      /* Fork: share the 16-bit luma identity with RGB to YCbCr. */
+      vst1q_u8(outptr, rgb_luma16(input_pixels.val[RGB_RED],
+                                 input_pixels.val[RGB_GREEN],
+                                 input_pixels.val[RGB_BLUE]));
+#else
       uint16x8_t r_l = vmovl_u8(vget_low_u8(input_pixels.val[RGB_RED]));
       uint16x8_t r_h = vmovl_u8(vget_high_u8(input_pixels.val[RGB_RED]));
       uint16x8_t g_l = vmovl_u8(vget_low_u8(input_pixels.val[RGB_GREEN]));
@@ -99,6 +105,7 @@ jsimd_rgb_gray_convert_neon(JDIMENSION image_width, JSAMPARRAY input_buf,
        * permitted up to the next multiple of ALIGN_SIZE bytes.
        */
       vst1q_u8(outptr, vcombine_u8(vmovn_u16(y_l), vmovn_u16(y_h)));
+#endif
 
       /* Increment pointers. */
       inptr += (16 * RGB_PIXELSIZE);
